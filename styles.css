@@ -672,6 +672,7 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 .mission-selection-error {background:var(--button);font-weight:650;}
 
 #player-nav > .hint {grid-column:1 / -1;}
+#mario-earned-play {grid-column:1 / -1;font-size:1rem;min-height:48px;}
 
 .parent-reports {text-align:left;min-width:0;font-size:1rem;line-height:1.5;}
 .console:has(.parent-reports:not([hidden])) {width:min(100%,960px);}
