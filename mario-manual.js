@@ -7,6 +7,7 @@
   const earnedButton=playerButton($('player-nav'),'🎮 Награда за задания',open);
   const roundButton=playerButton($('finished'),'🎮 Играть в Марио · 10 минут',open);
   adminButton.id='mario-admin-play';earnedButton.id='mario-earned-play';roundButton.id='round-mario';roundButton.className='wide';
+  earnedButton.className='wide';bonusInfo.id='mario-access-info';earnedButton.setAttribute('aria-describedby',bonusInfo.id);
   let access=null,accessVersion=0,screenOpen=false,owner=null,generation=0;
   let quotaPaused=false,frozenRemaining=0,timerRevision=0,leaseOperations=Promise.resolve();
   let runtime=null,lease=null,deadline=0,verifiedUntil=0;
@@ -24,10 +25,13 @@
     adminButton.hidden=!(same&&parentSession&&access.admin);
     missionButton.hidden=!activePlayer;
     bonusInfo.hidden=!(same&&!access.admin);
-    bonusInfo.textContent=same?'🎮 Запас: '+Math.floor((access.earnedSeconds||0)/60)+' мин. · добавочные: '+Math.floor((access.bonusSeconds||0)/60)+' мин.':'';
-    earnedButton.hidden=!(allowed&&!parentSession);
-    roundButton.hidden=!(allowed&&phase==='finished');
-    roundButton.textContent=same&&access.admin?'🎮 Играть в Марио':same&&access.canResume?'🎮 Продолжить Марио':'🎮 Использовать заработанное время';
+    const bonus=Math.floor((access?.bonusSeconds||0)/60);
+    bonusInfo.textContent=same?(allowed?'🎮 Запас: '+Math.floor((access.earnedSeconds||0)/60)+' мин. · добавочные: '+bonus+' мин.':
+      '🎮 Накоплено '+bonus+' добавочных мин. Пройди смешанную миссию, чтобы играть.'):'';
+    earnedButton.hidden=!activePlayer||parentSession;
+    earnedButton.textContent=!same?'🎮 Марио · проверить доступ':access.canResume?'🎮 Продолжить Марио':allowed?'🎮 Играть в Марио':'🎮 Марио · нужна смешанная миссия';
+    roundButton.hidden=!(activePlayer&&phase==='finished'&&(!parentSession||allowed));
+    roundButton.textContent=same&&access.admin?'🎮 Играть в Марио':earnedButton.textContent;
   }
 
   async function refreshAccess() {
@@ -382,7 +386,21 @@
     unlockAudio();const player=activePlayer.id;
     const allowed=await refreshAccess();
     if(activePlayer?.id!==player)return;
-    if(!allowed||!(allowed.admin||allowed.tickets||allowed.canResume)){message('Сначала пройди смешанную миссию по трём предметам. Добавочные минуты сохраняются.');return;}
+    if(!allowed||!(allowed.admin||allowed.tickets||allowed.canResume)){
+      const panel=playerScreen('🎮 Марио',allowed?'Доступ за смешанную миссию':'Проверка доступа','player-mario-access');
+      if(allowed){
+        const bonus=Math.floor((allowed.bonusSeconds||0)/60);
+        playerElement('p','Накоплено '+bonus+' добавочных мин. Они сохраняются. Чтобы открыть игру, пройди смешанную миссию по трём предметам.',panel);
+        playerElement('p','После успешной миссии добавочные минуты прибавятся при запуске Марио.',panel).className='hint';
+        playerButton(panel,'Начать смешанную миссию',()=>window.bunnyMarioMission.open()).className='wide';
+      }else{
+        playerElement('p','Не удалось проверить доступ. Нужна связь с сервером. Заработанные минуты сохраняются.',panel);
+        playerButton(panel,'Проверить ещё раз',open).className='wide';
+      }
+      playerButton(panel,'К заданиям',home).className='wide';
+      $('heading').scrollIntoView?.({block:'start'});
+      return;
+    }
     const panel=playerScreen('🎮 Марио','', 'player-mario');
     screenOpen=true;owner=player;generation++;timerRevision++;quotaPaused=false;frozenRemaining=0;loading=false;lease=null;runtime=null;playing=false;
     $('app').classList.add('manual-playing');
