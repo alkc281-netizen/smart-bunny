@@ -19,17 +19,21 @@
   const pointers=new Map(),keys=new Map(),memory=new Map();
   const frameMs=1000/60.0988138974405;
 
+  function canPlay(value){return Boolean(value&&(value.admin||value.canPlay||value.tickets>0||value.bonusSeconds>0||value.canResume));}
+  function timeAvailable(value){
+    const seconds=Math.max(0,Math.floor(value.availableSeconds??((value.earnedSeconds||0)+(value.bonusSeconds||0)+(value.canResume?value.remaining||0:0))));
+    return Math.floor(seconds/60)+' мин.'+(seconds%60?' '+seconds%60+' с.':'');
+  }
+
   function refreshButtons() {
     const same=Boolean(activePlayer&&access?.player===activePlayer.id);
-    const allowed=same&&(access.admin||access.tickets>0||access.canResume);
+    const allowed=same&&canPlay(access);
     adminButton.hidden=!(same&&parentSession&&access.admin);
     missionButton.hidden=!activePlayer;
     bonusInfo.hidden=!(same&&!access.admin);
-    const bonus=Math.floor((access?.bonusSeconds||0)/60);
-    bonusInfo.textContent=same?(allowed?'🎮 Запас: '+Math.floor((access.earnedSeconds||0)/60)+' мин. · добавочные: '+bonus+' мин.':
-      '🎮 Накоплено '+bonus+' добавочных мин. Пройди смешанную миссию, чтобы играть.'):'';
+    bonusInfo.textContent=same?'🎮 Доступно для игры: '+timeAvailable(access)+(allowed?'':' Пополни запас тренировкой или смешанной миссией.'):'';
     earnedButton.hidden=!activePlayer||parentSession;
-    earnedButton.textContent=!same?'🎮 Марио · проверить доступ':access.canResume?'🎮 Продолжить Марио':allowed?'🎮 Играть в Марио':'🎮 Марио · нужна смешанная миссия';
+    earnedButton.textContent=!same?'🎮 Марио · проверить доступ':access.canResume?'🎮 Продолжить Марио':allowed?'🎮 Играть в Марио':'🎮 Марио · заработать время';
     roundButton.hidden=!(activePlayer&&phase==='finished'&&(!parentSession||allowed));
     roundButton.textContent=same&&access.admin?'🎮 Играть в Марио':earnedButton.textContent;
   }
@@ -308,13 +312,13 @@
   function expire() {
     if(!screenOpen||!lease)return;
     timerRevision++;lease=null;
-    saveState();pause('Время закончилось. Пройди смешанную миссию, чтобы продолжить.');
+    saveState();pause('Время закончилось. Пополни запас тренировкой или смешанной миссией.');
     lease=null;pauseButton.disabled=true;startButton.hidden=false;startButton.disabled=false;
     startButton.textContent='🎮 Следующий заработанный запуск';
     clock.textContent='Время закончилось';
     refreshAccess().then(result=>{
       if(!screenOpen||lease)return;
-      const more=result&&(result.admin||result.tickets>0);
+      const more=canPlay(result);
       startButton.textContent=more?'▶ Использовать заработанное время':'← К заданиям';
       startButton.onclick=more?()=>loadGame():home;
     });
@@ -386,12 +390,11 @@
     unlockAudio();const player=activePlayer.id;
     const allowed=await refreshAccess();
     if(activePlayer?.id!==player)return;
-    if(!allowed||!(allowed.admin||allowed.tickets||allowed.canResume)){
-      const panel=playerScreen('🎮 Марио',allowed?'Доступ за смешанную миссию':'Проверка доступа','player-mario-access');
+    if(!canPlay(allowed)){
+      const panel=playerScreen('🎮 Марио',allowed?'Пополни запас времени':'Проверка доступа','player-mario-access');
       if(allowed){
-        const bonus=Math.floor((allowed.bonusSeconds||0)/60);
-        playerElement('p','Накоплено '+bonus+' добавочных мин. Они сохраняются. Чтобы открыть игру, пройди смешанную миссию по трём предметам.',panel);
-        playerElement('p','После успешной миссии добавочные минуты прибавятся при запуске Марио.',panel).className='hint';
+        playerElement('p','Пока нет заработанного времени. Любые минуты за успешную тренировку или смешанную миссию сразу доступны для игры.',panel);
+        playerElement('p','Обычные тренировки дают по 1 минуте за 10 вопросов, смешанные миссии — от 10 минут. У каждой тренировки есть порог верных ответов.',panel).className='hint';
         playerButton(panel,'Начать смешанную миссию',()=>window.bunnyMarioMission.open()).className='wide';
       }else{
         playerElement('p','Не удалось проверить доступ. Нужна связь с сервером. Заработанные минуты сохраняются.',panel);

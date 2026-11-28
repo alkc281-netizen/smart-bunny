@@ -63,7 +63,11 @@ with tempfile.TemporaryDirectory(prefix='bunny-public-') as tmp:
   result=request(lan,'/api/players/child',event,child_lan)[1];assert result['rounds']==1 and result['coins']==1
   access=request(public,'/api/mario',cookie=public_cookie)[1]
   assert access['tickets']==0 and access['bonusSeconds']==60
-  assert request(public,'/api/mario',dict(action='start'),public_cookie)[0]==403,'Ordinary bonus cannot open play'
+  assert access['canPlay'] and access['availableSeconds']==60
+  started=request(public,'/api/mario',dict(action='start'),public_cookie)[1]
+  assert started['remaining']>59 and started['bonusSeconds']==0,'Ordinary earned minutes open play immediately'
+  lan_balance=request(lan,'/api/mario',cookie=child_lan)[1]
+  assert lan_balance['bonusSeconds']==0 and 59<lan_balance['availableSeconds']<=60,'Both addresses see one balance'
   point=dict(kind='sticker',sticker='start',x=25,y=35,boardX=500,boardY=700)
   assert request(lan,'/api/players/child',point,child_lan)[0]==200
   assert request(public,'/api/players/child',cookie=public_cookie)[1]['stickers']['start']['boardX']==500
