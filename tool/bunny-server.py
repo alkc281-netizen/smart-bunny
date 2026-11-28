@@ -297,7 +297,7 @@ MARIO_SCHOOL_TOPICS = {'math2numbers': ['math', 2], 'math2addsub': ['math', 2], 
 
 
 def mario_round_reward(profile, data):
-    """Only a balanced curriculum mission opens play; ordinary rounds add a bonus."""
+    """Both training bonuses and mixed-mission rewards are immediately spendable."""
     total, score = data['total'], data['score']
     junior = max(school_classes(profile)) <= 2
     required = math.ceil(total * (0.8 if junior else 26 / 30))
@@ -871,17 +871,16 @@ class BunnyHandler(SimpleHTTPRequestHandler):
         valid = bool(session and (parent and session[2] is None or remaining is not None and remaining > 0))
         action = data.get("action") if data is not None else None
         if action == "start":
+            bank = db.execute('SELECT coalesce(sum(seconds),0) FROM mario_tickets WHERE player=? AND used IS NULL', (player,)).fetchone()[0]
+            bonus = db.execute('SELECT seconds FROM mario_bonus WHERE player=?', (player,)).fetchone()
+            pending = bank + (bonus[0] if bonus else 0)
             if not valid:
-                if not parent:
-                    ticket = db.execute("SELECT round,seconds FROM mario_tickets WHERE player=? AND used IS NULL ORDER BY created,round LIMIT 1", (player,)).fetchone()
-                    if not ticket:
-                        return 403, {"error": "Заверши смешанную миссию по трём предметам. Добавочные минуты сохраняются до её прохождения."}
-                    db.execute("UPDATE mario_tickets SET used=? WHERE player=? AND round=?", (now, player, ticket[0]))
-                budget = 0 if parent else ticket[1]
-                session = (secrets.token_urlsafe(24), auth, None if parent else now + budget)
+                if not parent and pending <= 0:
+                    return 403, {"error": "Пока нет заработанного времени. Заверши тренировку или смешанную миссию, чтобы пополнить запас."}
+                session = (secrets.token_urlsafe(24), auth, None if parent else now)
                 db.execute("INSERT OR REPLACE INTO mario_sessions VALUES (?,?,?,?)", (player, *session))
                 db.execute("DELETE FROM mario_pauses WHERE player=?", (player,))
-                remaining = None if parent else budget
+                remaining = None if parent else 0
                 paused = False
             elif session[1] != auth:
                 # Transfer the same remaining budget; a pause survives the device change.
@@ -890,19 +889,19 @@ class BunnyHandler(SimpleHTTPRequestHandler):
                 if paused:
                     db.execute("UPDATE mario_pauses SET session=? WHERE player=?", (session[0], player))
             if not parent:
-                bonus = db.execute('SELECT seconds FROM mario_bonus WHERE player=?', (player,)).fetchone()
-                if bonus and bonus[0]:
-                    remaining += bonus[0]
+                if pending:
+                    remaining += pending
                     if paused:
                         db.execute('UPDATE mario_pauses SET remaining=? WHERE player=?', (remaining, player))
                     else:
                         session = (session[0], session[1], now + remaining)
                         db.execute('UPDATE mario_sessions SET expires=? WHERE player=?', (session[2], player))
                     db.execute('UPDATE mario_bonus SET seconds=0 WHERE player=?', (player,))
+                    db.execute('UPDATE mario_tickets SET used=? WHERE player=? AND used IS NULL', (now, player))
             valid = True
         elif action in ("heartbeat", "pause", "resume"):
             if not valid or session[1] != auth or not isinstance(data.get("id"), str) or not hmac.compare_digest(session[0], data["id"]):
-                return 403, {"error": "Время игры закончилось. Пройди смешанную миссию, чтобы продолжить."}
+                return 403, {"error": "Время игры закончилось. Пополни запас тренировкой или смешанной миссией."}
             if action == "pause" and not paused and not parent:
                 # Only the server measures the unused seconds. Repeated pauses cannot refill them.
                 db.execute("INSERT OR REPLACE INTO mario_pauses VALUES (?,?,?)", (player, session[0], remaining))
@@ -918,7 +917,9 @@ class BunnyHandler(SimpleHTTPRequestHandler):
         bonus = db.execute('SELECT seconds FROM mario_bonus WHERE player=?', (player,)).fetchone()
         earned = db.execute('SELECT coalesce(sum(seconds),0) FROM mario_tickets WHERE player=? AND used IS NULL', (player,)).fetchone()[0]
         result = dict(admin=bool(parent), tickets=tickets, canResume=valid, serverTime=now,
-                      bonusSeconds=bonus[0] if bonus else 0, earnedSeconds=earned)
+                      bonusSeconds=bonus[0] if bonus else 0, earnedSeconds=earned,
+                      canPlay=bool(parent or valid or earned > 0 or bonus and bonus[0] > 0),
+                      availableSeconds=None if parent else earned + (bonus[0] if bonus else 0) + (remaining if valid else 0))
         if valid and session[1] == auth:
             result.update(id=session[0], expires=None if paused else session[2],
                           paused=paused, remaining=None if parent else remaining)

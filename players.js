@@ -4026,7 +4026,7 @@ function openMarioMission() {
   for(const n of [rule.base,50]){const option=playerElement('option',String(n),length);option.value=String(n);}
   length.value=String(rule.base);
   const summary=playerElement('p','',panel),selection=new Map();
-  const refresh=()=>{const n=Number(length.value);summary.textContent='Нужно '+Math.ceil(n*rule.ratio)+' из '+n+' верных сразу → '+(10+Math.floor((n-rule.base)/10))+' минут. Добавочные минуты тренировок прибавятся при запуске игры.';};
+  const refresh=()=>{const n=Number(length.value);summary.textContent='Нужно '+Math.ceil(n*rule.ratio)+' из '+n+' верных сразу → '+(10+Math.floor((n-rule.base)/10))+' минут. Все заработанные минуты сразу доступны для игры.';};
   length.onchange=refresh;refresh();
   for(const subject of ['math','russian','world','english']) {
     const name=subject==='russian'?'📚 Русский язык':schoolSubjects[subject].join(' ');
@@ -4092,7 +4092,7 @@ function openMarioMission() {
     for(const toggle of value.chosen.values())toggle.onchange=()=>showSelectionStatus();
   }
   showSelectionStatus();
-  playerElement('p','Обычные тренировки: '+Math.ceil(10*rule.ratio)+' из 10 → +1 минута; '+Math.ceil(50*rule.ratio)+' из 50 → +5 минут. Считаются ответы с первой попытки. Они пополняют запас, а игру открывает смешанная миссия. Работа над ошибками минут не даёт.',panel).className='hint';
+  playerElement('p','Обычные тренировки: '+Math.ceil(10*rule.ratio)+' из 10 → +1 минута; '+Math.ceil(50*rule.ratio)+' из 50 → +5 минут. Считаются ответы с первой попытки. Заработанное время можно использовать сразу, смешанная миссия не обязательна. Работа над ошибками минут не даёт.',panel).className='hint';
   playerButton(panel,'← К заданиям',home);
 }
 
@@ -4235,7 +4235,7 @@ function renderReportOverview(area,report,paint){
   if(!subjects.length)playerElement('p','Время занятий появится после первых заданий.',area);
   for(const [subject,seconds] of subjects){const row=playerElement('div','',area);row.className='report-subject-row';playerElement('span',reportSubjects[subject]||subject,row);playerElement('strong',reportTime(seconds),row);}
   playerElement('h3','Время Марио',area);
-  playerElement('p','Заработано за период: '+summary.earnedMinutes+' мин. Неиспользованные запуски: '+reportTime(report.mario.earnedSeconds)+'. Добавочные минуты: '+reportTime(report.mario.bonusSeconds)+'. Остаток текущей игры: '+reportTime(report.mario.remaining)+(report.mario.paused?' · на паузе.':'.'),area);
+  playerElement('p','Заработано за период: '+summary.earnedMinutes+' мин. Доступно для игры: '+reportTime((report.mario.earnedSeconds||0)+(report.mario.bonusSeconds||0)+(report.mario.remaining||0))+'. Остаток текущей игры: '+reportTime(report.mario.remaining)+(report.mario.paused?' · на паузе.':'.'),area);
   playerElement('p','За всё время — раундов: '+report.lifetime.rounds+', верных ответов: '+report.lifetime.correct+', наклеек: '+report.lifetime.stickers+'. Включены занятия до начала подробного учёта.',area).className='report-note';
   if(parentReportState.day)renderReportDay(area,report,parentReportState.day);
 }

@@ -76,7 +76,10 @@ with tempfile.TemporaryDirectory(prefix="bunny-mario-") as directory:
         assert request(child,path,bonus)[1]['marioReward']==dict(minutes=5,unlock=False)
         assert request(child,path,bonus)[1]['marioReward']==dict(minutes=5,unlock=False)
         assert request(child,'mario')[1]['bonusSeconds']==300
-        assert request(child,'mario',dict(action='start'))[0]==403
+        availability = request(child,'mario')[1]
+        assert availability['canPlay'] and availability['availableSeconds']==300
+        bonus_launch = request(child,'mario',dict(action='start'))[1]
+        assert 299 <= bonus_launch['remaining'] <= 300 and bonus_launch['bonusSeconds']==0
         assert request(child, path, event)[0] == 200
         assert request(child, path, event)[0] == 200
         assert request(child, "mario")[1]["tickets"] == 1
@@ -155,9 +158,33 @@ with tempfile.TemporaryDirectory(prefix="bunny-mario-") as directory:
             other_id = next(item['id'] for item in children if item['login'] == 'other')
             db.execute('INSERT INTO mario_tickets (player,round,created) VALUES (?,?,?)', (other_id, str(uuid4()), time.time()))
         assert request(other, 'mario', dict(action='start'))[1]['remaining'] > 599
+        # The photographed 24-minute ordinary-training balance is spendable on its own.
+        assert request(parent, 'auth/accounts', dict(name='bonusonly',avatar='🐰',login='bonusonly',password='Child-test-123'))[0]==200
+        bonus_id=next(p['id'] for p in request(parent,'players')[1] if p['login']=='bonusonly')
+        independent=client();assert request(independent,'auth/login',dict(login='bonusonly',password='Child-test-123'))[0]==200
+        with sqlite3.connect(database) as db:db.execute('INSERT INTO mario_bonus VALUES (?,1440)',(bonus_id,))
+        available=request(independent,'mario')[1]
+        assert available['tickets']==0 and available['availableSeconds']==1440 and available['canPlay']
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            launches=list(pool.map(lambda _:request(independent,'mario',dict(action='start')),range(2)))
+        assert all(code==200 for code,_ in launches)
+        one,two=[r for _,r in launches]
+        assert one['id']==two['id'] and one['expires']==two['expires']
+        assert 1439 <= one['remaining'] <= 1440 and one['bonusSeconds']==0
+        pause=request(independent,'mario',dict(action='pause',id=one['id']))[1]
+        held=pause['remaining']
+        # All existing rewards and a new bonus form one balance, including while paused.
+        with sqlite3.connect(database) as db:
+            db.execute('INSERT INTO mario_tickets (player,round,created,seconds) VALUES (?,?,?,120)',(bonus_id,str(uuid4()),time.time()))
+            db.execute('INSERT INTO mario_tickets (player,round,created,seconds) VALUES (?,?,?,180)',(bonus_id,str(uuid4()),time.time()))
+            db.execute('UPDATE mario_bonus SET seconds=60 WHERE player=?',(bonus_id,))
+        extended=request(independent,'mario',dict(action='start'))[1]
+        assert extended['paused'] and extended['remaining']==held+360 and extended['tickets']==0 and extended['bonusSeconds']==0
+        assert request(independent,'mario',dict(action='start'))[1]['remaining']==held+360
+        assert request(independent,'mario')[1]['availableSeconds']==held+360
         assert request(second, "auth/logout", {})[0] == 200
         assert request(second, "mario", dict(action="heartbeat", id=next_play["id"]))[0] == 401
-        print("PASS Mario: server pause budget, repeated pause/resume deduplication, hour-long pause, paused device transfer, active-time debit, unchanged progress; admin-only free access, mixed mission + bonus seconds, profile isolation, concurrent/double-start, duplicate/invalid rounds, device transfer, expiry, new earned launch, logout and unchanged sticker positions")
+        print("PASS Mario: ordinary-only access including existing 24 minutes; combined ticket/bonus/paused balance, concurrent starts consume once, server pause, transfer, dedup, expiry, admin isolation and unchanged academic progress")
     finally:
         server.shutdown()
         server.server_close()
