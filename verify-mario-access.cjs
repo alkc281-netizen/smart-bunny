@@ -10,12 +10,13 @@ const tests=`
  const earned=h.$('player-nav').querySelector('#mario-earned-play');
  const info=h.$('player-nav').querySelector('#mario-access-info');
  assert.equal(earned.hidden,false,'Child always sees the Mario entry');
- assert.match(earned.textContent,/Играть в Марио/);
+ assert.match(earned.textContent,/Выбрать игру/);
  assert.match(info.textContent,/Доступно для игры: 24 мин/);
  assert.equal(earned.attrs['aria-describedby'],'mario-access-info');
  const starts=h.startedLevels.length;await earned.click();
  for(let i=0;i<20;i++)await Promise.resolve();
- assert.equal(h.c.phase,'player-mario');assert.equal(h.startedLevels.length,starts+1,'The existing 24-minute bonus starts the original game immediately');
+ assert.equal(h.c.phase,'player-nes-library');assert.equal(h.startedLevels.length,starts,'Opening the game picker spends no time');
+ const game=h.$('player-panel').querySelectorAll('button').find(b=>b.dataset.game==='mario');await game.click();for(let i=0;i<20;i++)await Promise.resolve();assert.equal(h.c.phase,'player-mario');assert.equal(h.startedLevels.length,starts+1,'Existing ordinary minutes launch the chosen game');
  assert.equal(missions,0,'No mixed mission is required');
  const walk=el=>[el,...el.children.flatMap(walk)];
  h.c.home();balance={...balance,bonusSeconds:0};h.c.apiRequest=async()=>({...balance});await h.window.bunnyMario.refreshAccess();
@@ -25,7 +26,7 @@ const tests=`
  walk(h.$('player-panel')).find(el=>el.textContent==='Начать смешанную миссию').click();assert.equal(missions,1);
  h.c.home();h.c.phase='finished';h.window.bunnyMario.refreshButtons();
  const round=h.$('finished').querySelector('#round-mario');assert.equal(round.hidden,false);assert.match(round.textContent,/заработать время/);
- balance={...balance,tickets:1,earnedSeconds:600};await h.window.bunnyMario.refreshAccess();assert.match(earned.textContent,/Играть в Марио/);
+ balance={...balance,tickets:1,earnedSeconds:600};await h.window.bunnyMario.refreshAccess();assert.match(earned.textContent,/Выбрать игру/);
  balance={...balance,canResume:true};await h.window.bunnyMario.refreshAccess();assert.match(earned.textContent,/Продолжить/);
  // A temporary network error cannot masquerade as a lost reward or an unmet mission.
  h.c.apiRequest=async()=>{throw Error('offline');};await h.window.bunnyMario.refreshAccess();
