@@ -402,7 +402,7 @@
     const grid=playerElement('div','',panel);grid.className='nes-library';
     for(const game of gameCatalog){
       const card=playerButton(grid,'',()=>open(game.id));card.className='nes-game-card';card.dataset.game=game.id;
-      const picture=playerElement('img','',card);picture.src='assets/emulation/covers/'+game.cover;picture.alt=game.title;picture.loading='lazy';picture.width=256;picture.height=240;
+      const picture=playerElement('img','',card);picture.src='assets/emulation/covers/'+game.cover;picture.alt=game.title;picture.loading='lazy';picture.width=180;picture.height=250;
       playerElement('strong',game.title,card);playerElement('span',game.subtitle,card).className='nes-game-subtitle';
       playerElement('span','A — '+game.a+' · B — '+game.b,card).className='nes-game-controls';
       playerElement('span',game.hint,card).className='nes-game-controls';
