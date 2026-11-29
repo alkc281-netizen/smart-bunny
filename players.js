@@ -4009,7 +4009,7 @@ window.bunnyMissions={
   },
 };
 
-names.marioMission='Смешанная миссия Марио';
+names.marioMission='Смешанная миссия для игр';
 gameMusic.marioMission=gameMusic.compare;
 
 function marioMissionRule() {
@@ -4020,7 +4020,7 @@ function marioMissionRule() {
 function openMarioMission() {
   if(!activePlayer)return;
   const rule=marioMissionRule(),grade=rule.grade;
-  const panel=playerScreen('🎮 Заработать время Марио','Смешанная миссия · '+grade+' класс','mario-mission-menu');
+  const panel=playerScreen('🎮 Заработать время для игр','Смешанная миссия · '+grade+' класс','mario-mission-menu');
   playerElement('p','Три предмета, минимум две темы каждого. Считаются ответы с первой попытки. Исправления помогут разобраться, но не увеличивают награду.',panel);
   const lengthLabel=playerElement('label','Количество вопросов: ',panel),length=playerElement('select','',lengthLabel);
   for(const n of [rule.base,50]){const option=playerElement('option',String(n),length);option.value=String(n);}
@@ -4211,7 +4211,7 @@ function renderParentReports(panel,data){
   for(const [tab,label] of [['overview','Обзор'],['calendar','Календарь'],['topics','Темы'],['weekly','Отчёт']]){const button=playerButton(tabs,label,()=>{parentReportState.tab=tab;paint();});button.dataset.tab=tab;}
   paint();
   playerElement('p','Подробный учёт с '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow'}).format(new Date(report.since*1000))+'. Старое время не восстановлено. Даты — по Москве.',panel).className='report-note';
-  playerElement('p','Считается время на открытом экране. Фон исключён; в заданиях и меню после 2 минут без действий учёт останавливается. Пересечения устройств считаются один раз. Во время Марио учитывается работающая игра; пауза показана отдельно.',panel).className='report-note';
+  playerElement('p','Считается время на открытом экране. Фон исключён; в заданиях и меню после 2 минут без действий учёт останавливается. Пересечения устройств считаются один раз. Во время игр NES учитывается работающая игра; пауза показана отдельно.',panel).className='report-note';
   const footer=playerElement('div','',panel);footer.className='report-toggle';
   playerButton(footer,'Обновить',openParentReports);playerButton(footer,'Профили и доступ',openParentSettings);playerButton(footer,'К игре',home);
 }
@@ -4222,11 +4222,11 @@ function renderReportOverview(area,report,paint){
   if(report.coverage?.currentComplete===false)playerElement('p','Период записан не полностью: подробный учёт начался недавно.',area).className='report-note';
   const cards=playerElement('div','',area);cards.className='report-cards';
   reportCard(cards,'Активное время',reportTime(summary.total));reportCard(cards,'Учёба',reportTime(summary.study));
-  reportCard(cards,'Марио',reportTime(summary.mario));reportCard(cards,'Альбом и меню',reportTime(summary.other));
+  reportCard(cards,'Игры NES',reportTime(summary.mario));reportCard(cards,'Альбом и меню',reportTime(summary.other));
   reportCard(cards,'Заданий / раундов',summary.questions+' / '+summary.rounds);
   reportCard(cards,'Верно сразу',summary.accuracy===null?'Пока нет ответов':summary.correct+'/'+summary.questions+' · '+summary.accuracy+'%');
   reportCard(cards,'Исправлено',String(summary.corrected));reportCard(cards,'Новых наклеек',String(summary.stickers));
-  playerElement('p','Пауза Марио на экране: '+reportTime(summary.pause)+'. В активное время не входит.',area).className='report-note';
+  playerElement('p','Пауза игр NES на экране: '+reportTime(summary.pause)+'. В активное время не входит.',area).className='report-note';
   const delta=summary.accuracy!==null&&previous.accuracy!==null?summary.accuracy-previous.accuracy:null;
   playerElement('p',report.coverage?.previousComplete===false?'Предыдущий период записан не полностью. Полное сравнение появится после накопления истории.':'Предыдущий такой же период: '+previous.questions+' заданий, '+reportTime(previous.study)+' учёбы'+(previous.accuracy===null?'':', точность '+previous.accuracy+'%')+(delta===null?'':'. Изменение точности: '+(delta>0?'+':'')+delta+' п. п.'),area).className='report-note';
   renderReportChart(area,report,paint);
@@ -4234,7 +4234,7 @@ function renderReportOverview(area,report,paint){
   const subjects=Object.entries(summary.subjects).filter(([,seconds])=>seconds>0);
   if(!subjects.length)playerElement('p','Время занятий появится после первых заданий.',area);
   for(const [subject,seconds] of subjects){const row=playerElement('div','',area);row.className='report-subject-row';playerElement('span',reportSubjects[subject]||subject,row);playerElement('strong',reportTime(seconds),row);}
-  playerElement('h3','Время Марио',area);
+  playerElement('h3','Время игр NES',area);
   playerElement('p','Заработано за период: '+summary.earnedMinutes+' мин. Доступно для игры: '+reportTime((report.mario.earnedSeconds||0)+(report.mario.bonusSeconds||0)+(report.mario.remaining||0))+'. Остаток текущей игры: '+reportTime(report.mario.remaining)+(report.mario.paused?' · на паузе.':'.'),area);
   playerElement('p','За всё время — раундов: '+report.lifetime.rounds+', верных ответов: '+report.lifetime.correct+', наклеек: '+report.lifetime.stickers+'. Включены занятия до начала подробного учёта.',area).className='report-note';
   if(parentReportState.day)renderReportDay(area,report,parentReportState.day);
@@ -4243,7 +4243,7 @@ function renderReportOverview(area,report,paint){
 function renderReportChart(area,report,paint){
   playerElement('h3','Динамика по дням',area);
   const label=playerElement('label','Показать ',area),metric=playerElement('select','',label);
-  for(const [key,name] of [['study','Время учёбы'],['total','Всё активное время'],['mario','Время Марио'],['questions','Количество заданий'],['accuracy','Точность с первой попытки']]){const option=playerElement('option',name,metric);option.value=key;}
+  for(const [key,name] of [['study','Время учёбы'],['total','Всё активное время'],['mario','Время игр NES'],['questions','Количество заданий'],['accuracy','Точность с первой попытки']]){const option=playerElement('option',name,metric);option.value=key;}
   metric.value=parentReportState.metric;metric.onchange=()=>{parentReportState.metric=metric.value;paint();};
   const days=report.days.filter(day=>day.date>=report.period.start&&day.date<=report.period.end),key=parentReportState.metric;
   const value=day=>key==='accuracy'?(day.questions?100*day.correct/day.questions:0):day[key];
@@ -4286,7 +4286,7 @@ function renderReportDay(area,report,date){
   const row=report.days.find(day=>day.date===date);
   playerElement('h3','Занятия '+reportDate(date),area);
   if(!row||!row.questions&&!row.total){playerElement('p','За этот день занятий в подробном учёте пока нет.',area);return;}
-  playerElement('p','Учёба: '+reportTime(row.study)+' · Марио: '+reportTime(row.mario)+' · '+row.questions+' заданий, '+row.correct+' верно сразу, '+row.corrected+' исправлено.',area);
+  playerElement('p','Учёба: '+reportTime(row.study)+' · Игры NES: '+reportTime(row.mario)+' · '+row.questions+' заданий, '+row.correct+' верно сразу, '+row.corrected+' исправлено.',area);
   const rounds=report.rounds.filter(item=>item.date===date);
   if(!rounds.length&&row.questions)playerElement('p','Есть ответы в незавершённых раундах.',area).className='report-note';
   for(const item of rounds){
@@ -4294,7 +4294,7 @@ function renderReportDay(area,report,date){
     const time=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(item.at*1000));
     playerElement('strong',time+' · '+item.score+'/'+item.total+' верно сразу',card);
     playerElement('p',item.topics.map(reportTopic).join(' · '),card);
-    playerElement('span','Исправлено: '+item.corrected+(item.review?' · Повторение ошибок':'')+(item.minutes?' · +'+item.minutes+' мин Марио':''),card);
+    playerElement('span','Исправлено: '+item.corrected+(item.review?' · Повторение ошибок':'')+(item.minutes?' · +'+item.minutes+' мин игры':''),card);
   }
   for(const item of report.topicDays.filter(item=>item.date===date))playerElement('p',reportTopic(item.topic)+': '+item.correct+'/'+item.total+' верно сразу; исправлено '+item.corrected,area).className='report-note';
 }
@@ -4325,7 +4325,7 @@ function renderReportWeekly(area,report){
   playerElement('p','Последние 7 дней; сравнение с предыдущими 7 днями.',area).className='report-note';
   if(!week.questions&&!week.study){playerElement('p','Пока нет новых занятий. Отчёт будет заполняться автоматически.',area);return;}
   const list=playerElement('ul','',area);
-  for(const text of ['Дней с занятиями: '+week.activeDays+' из 7.','На учёбу: '+reportTime(week.study)+'.','Решено '+week.questions+' заданий; верно сразу '+week.correct+(week.accuracy===null?'':', точность '+week.accuracy+'%')+'.','Исправлено после подсказки: '+week.corrected+'.','Завершено раундов: '+week.rounds+'. Новых наклеек: '+week.stickers+'.','Марио: '+reportTime(week.mario)+' на экране; заработано '+week.earnedMinutes+' мин.'])playerElement('li',text,list);
+  for(const text of ['Дней с занятиями: '+week.activeDays+' из 7.','На учёбу: '+reportTime(week.study)+'.','Решено '+week.questions+' заданий; верно сразу '+week.correct+(week.accuracy===null?'':', точность '+week.accuracy+'%')+'.','Исправлено после подсказки: '+week.corrected+'.','Завершено раундов: '+week.rounds+'. Новых наклеек: '+week.stickers+'.','Игры NES: '+reportTime(week.mario)+' на экране; заработано '+week.earnedMinutes+' мин.'])playerElement('li',text,list);
   playerElement('h3','По сравнению с прошлой неделей',area);
   playerElement('p',report.coverage?.lastWeekComplete===false?'Данные предыдущей недели неполные. Полное сравнение появится после накопления истории.':'Задания: '+previous.questions+' → '+week.questions+'. Учёба: '+reportTime(previous.study)+' → '+reportTime(week.study)+'.'+(previous.accuracy!==null&&week.accuracy!==null?' Точность: '+previous.accuracy+'% → '+week.accuracy+'%.':''),area);
   const current=report.topicDays.filter(item=>item.date>=report.days.filter(day=>day.date<=report.period.end).slice(-7)[0]?.date),totals=new Map();

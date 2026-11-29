@@ -1,13 +1,16 @@
 'use strict';
 
 (() => {
-  const adminButton=playerButton($('game-menu'),'🎮 Играть в Марио',open);
-  const missionButton=playerButton($('game-menu'),'🎮 Заработать время Марио',()=>window.bunnyMarioMission.open());
+  const adminButton=playerButton($('game-menu'),'🎮 Игры NES',openLibrary);
+  const missionButton=playerButton($('game-menu'),'🎮 Заработать время для игр',()=>window.bunnyMarioMission.open());
   const bonusInfo=playerElement('p','',$('player-nav'));bonusInfo.className='hint';
-  const earnedButton=playerButton($('player-nav'),'🎮 Награда за задания',open);
-  const roundButton=playerButton($('finished'),'🎮 Играть в Марио · 10 минут',open);
+  const earnedButton=playerButton($('player-nav'),'🎮 Награда за задания',openLibrary);
+  const roundButton=playerButton($('finished'),'🎮 Игры NES',openLibrary);
   adminButton.id='mario-admin-play';earnedButton.id='mario-earned-play';roundButton.id='round-mario';roundButton.className='wide';
   earnedButton.className='wide';bonusInfo.id='mario-access-info';earnedButton.setAttribute('aria-describedby',bonusInfo.id);
+  const gameCatalog=window.bunnyReplay?.games||[{id:'mario',title:'Марио',subtitle:'Super Mario Bros.',cover:'mario.png',a:'Прыжок',b:'Бег / огонь',hint:'START — начать игру и пауза.'}];
+  let currentGame=gameCatalog[0];
+  let libraryVersion=0;
   let access=null,accessVersion=0,screenOpen=false,owner=null,generation=0;
   let quotaPaused=false,frozenRemaining=0,timerRevision=0,leaseOperations=Promise.resolve();
   let runtime=null,lease=null,deadline=0,verifiedUntil=0;
@@ -33,9 +36,9 @@
     bonusInfo.hidden=!(same&&!access.admin);
     bonusInfo.textContent=same?'🎮 Доступно для игры: '+timeAvailable(access)+(allowed?'':' Пополни запас тренировкой или смешанной миссией.'):'';
     earnedButton.hidden=!activePlayer||parentSession;
-    earnedButton.textContent=!same?'🎮 Марио · проверить доступ':access.canResume?'🎮 Продолжить Марио':allowed?'🎮 Играть в Марио':'🎮 Марио · заработать время';
+    earnedButton.textContent=!same?'🎮 Игры · проверить доступ':access.canResume?'🎮 Продолжить игру':allowed?'🎮 Выбрать игру':'🎮 Игры · заработать время';
     roundButton.hidden=!(activePlayer&&phase==='finished'&&(!parentSession||allowed));
-    roundButton.textContent=same&&access.admin?'🎮 Играть в Марио':earnedButton.textContent;
+    roundButton.textContent=same&&access.admin?'🎮 Выбрать игру':earnedButton.textContent;
   }
 
   async function refreshAccess() {
@@ -52,7 +55,7 @@
 
   function checkpoint(action,value) {
     // Keep the existing original-game save. Old level-specific saves are not deleted.
-    const key=owner+':original';
+    const key=currentGame.id==='mario'?owner+':original':owner+':nes:'+currentGame.id;
     if(action==='put')memory.set(key,value);
     return new Promise(resolve=>{
       if(!window.indexedDB){resolve(memory.get(key));return;}
@@ -75,7 +78,7 @@
 
   function saveState() {
     if(!runtime||!owner)return Promise.resolve();
-    try{return checkpoint('put',{version:1,state:runtime.snapshot()});}catch{return Promise.resolve();}
+    try{return checkpoint('put',{version:1,gameId:currentGame.id,state:runtime.snapshot()});}catch{return Promise.resolve();}
   }
 
   function clearInput() {
@@ -359,11 +362,11 @@
     try {
       const context=canvas.getContext('2d'),image=context.createImageData(256,240),pixels=new Uint32Array(image.data.buffer);
       const render=buffer=>{for(let i=0;i<pixels.length;i++)pixels[i]=0xff000000|buffer[i];context.putImageData(image,0,0);};
-      const next=await window.bunnyReplay.manual(null,render);
+      const next=currentGame.id==='mario'?await window.bunnyReplay.manual(null,render):await window.bunnyReplay.manualGame(currentGame.id,render);
       if(!next||current!==generation||activePlayer?.id!==player||!screenOpen)return;
       runtime=next;
       const saved=await checkpoint('get');if(current!==generation)return;
-      if(saved?.version===1)try{runtime.restore(saved.state);}catch{}
+      if(saved?.version===1&&(!saved.gameId?currentGame.id==='mario':saved.gameId===currentGame.id))try{runtime.restore(saved.state);}catch{}
       await leaseOperations;
       if(current!==generation||!screenOpen)return;
       const sent=performance.now();
@@ -379,32 +382,58 @@
     }catch(error){
       if(current===generation&&screenOpen){
         if(error.status===403&&lease)expire();
-        else{pause(error.message||'Не удалось запустить Марио.');startButton.hidden=false;startButton.disabled=false;refreshAccess();}
+        else{pause(error.message||'Не удалось запустить игру.');startButton.hidden=false;startButton.disabled=false;refreshAccess();}
         if(error.status===401)loadPlayerSession().catch(()=>{});
       }
     }finally{if(current===generation){loading=false;startButton.disabled=false;}}
   }
 
-  async function open() {
+  async function openLibrary() {
     if(!activePlayer)return;
+    // Save and pause the old game before checking access or rendering the picker.
+    if(screenOpen){await saveState();leave();}
+    const version=++libraryVersion,player=activePlayer.id;
+    const allowed=await refreshAccess();
+    if(version!==libraryVersion||activePlayer?.id!==player)return;
+    if(!canPlay(allowed)){await open();return;}
+    const panel=playerScreen('🎮 Игры NES','Выбери приключение','player-nes-library');
+    playerElement('p',allowed.admin?'Администратор · без ограничения времени':'Общий запас: '+timeAvailable(allowed),panel).className='hint';
+    playerElement('p','У каждой игры своё сохранение. При переключении оставшиеся минуты сохраняются.',panel).className='hint';
+    const grid=playerElement('div','',panel);grid.className='nes-library';
+    for(const game of gameCatalog){
+      const card=playerButton(grid,'',()=>open(game.id));card.className='nes-game-card';card.dataset.game=game.id;
+      const picture=playerElement('img','',card);picture.src='assets/emulation/covers/'+game.cover;picture.alt=game.title;picture.loading='lazy';picture.width=256;picture.height=240;
+      playerElement('strong',game.title,card);playerElement('span',game.subtitle,card).className='nes-game-subtitle';
+      playerElement('span','A — '+game.a+' · B — '+game.b,card).className='nes-game-controls';
+      playerElement('span',game.hint,card).className='nes-game-controls';
+    }
+    playerButton(panel,'← К заданиям',home).className='wide';
+    $('heading').scrollIntoView?.({block:'start'});
+  }
+
+  async function open(gameId) {
+    if(!activePlayer)return;
+    if(screenOpen){await saveState();leave();}
+    currentGame=gameCatalog.find(game=>game.id===gameId)||gameCatalog[0];
+    const selected=currentGame,request=++libraryVersion;
     unlockAudio();const player=activePlayer.id;
     const allowed=await refreshAccess();
-    if(activePlayer?.id!==player)return;
+    if(activePlayer?.id!==player||request!==libraryVersion)return;
     if(!canPlay(allowed)){
-      const panel=playerScreen('🎮 Марио',allowed?'Пополни запас времени':'Проверка доступа','player-mario-access');
+      const panel=playerScreen('🎮 Игры NES',allowed?'Пополни запас времени':'Проверка доступа','player-mario-access');
       if(allowed){
         playerElement('p','Пока нет заработанного времени. Любые минуты за успешную тренировку или смешанную миссию сразу доступны для игры.',panel);
         playerElement('p','Обычные тренировки дают по 1 минуте за 10 вопросов, смешанные миссии — от 10 минут. У каждой тренировки есть порог верных ответов.',panel).className='hint';
         playerButton(panel,'Начать смешанную миссию',()=>window.bunnyMarioMission.open()).className='wide';
       }else{
         playerElement('p','Не удалось проверить доступ. Нужна связь с сервером. Заработанные минуты сохраняются.',panel);
-        playerButton(panel,'Проверить ещё раз',open).className='wide';
+        playerButton(panel,'Проверить ещё раз',openLibrary).className='wide';
       }
       playerButton(panel,'К заданиям',home).className='wide';
       $('heading').scrollIntoView?.({block:'start'});
       return;
     }
-    const panel=playerScreen('🎮 Марио','', 'player-mario');
+    const panel=playerScreen('🎮 '+selected.title,'', 'player-mario');
     screenOpen=true;owner=player;generation++;timerRevision++;quotaPaused=false;frozenRemaining=0;loading=false;lease=null;runtime=null;playing=false;
     $('app').classList.add('manual-playing');
     const layout=playerElement('div','',panel);layout.className='manual-layout';
@@ -412,20 +441,20 @@
     clock=playerElement('p','',left);clock.id='manual-clock';
     status=playerElement('p','',left);status.id='manual-status';status.setAttribute('role','status');
     const view=playerElement('div','',layout);view.className='manual-view';
-    canvas=playerElement('canvas','',view);canvas.width=256;canvas.height=240;canvas.id='manual-picture';canvas.setAttribute('aria-label','Super Mario Bros.');
+    canvas=playerElement('canvas','',view);canvas.width=256;canvas.height=240;canvas.id='manual-picture';canvas.setAttribute('aria-label',currentGame.subtitle);
     const right=playerElement('div','',layout);right.className='manual-side manual-right';
     const top=playerElement('div','',right);top.className='manual-top';
     pauseButton=playerButton(top,'START',()=>systemButton(16));pauseButton.disabled=true;pauseButton.id='manual-pause';
     pauseButton.setAttribute('aria-label','START — начать игру или пауза NES');pauseButton.setAttribute('aria-pressed','false');
     const select=playerButton(top,'SELECT',()=>systemButton(32));select.id='manual-select';select.setAttribute('aria-label','SELECT — выбор в оригинальном меню NES');
-    playerButton(left,'← К заданиям',home).id='manual-home';
+    playerButton(left,'← К играм',openLibrary).id='manual-home';
     startButton=playerButton(left,'Повторить загрузку',()=>loadGame());startButton.id='manual-start';startButton.hidden=true;
-    const pad=playerElement('div','',left);pad.className='manual-dpad mario-touch-controls';pad.setAttribute('role','group');pad.setAttribute('aria-label','Движение Марио');
+    const pad=playerElement('div','',left);pad.className='manual-dpad mario-touch-controls';pad.setAttribute('role','group');pad.setAttribute('aria-label','Движение');
     for(const [name,mask,direction]of[['↑',8,'up'],['←',2,'left'],['↓',4,'down'],['→',1,'right']]){
       const button=playerButton(pad,name,()=>{});button.dataset.mask=mask;button.dataset.direction=direction;button.setAttribute('aria-label',({up:'Вверх',left:'Влево',down:'Вниз',right:'Вправо'})[direction]);
     }
-    const actions=playerElement('div','',right);actions.className='manual-action-pad mario-touch-controls';actions.setAttribute('role','group');actions.setAttribute('aria-label','Прыжок и бег');
-    for(const [name,mask,note]of[['B',64,'Бег / огонь'],['A',128,'Прыжок']]){
+    const actions=playerElement('div','',right);actions.className='manual-action-pad mario-touch-controls';actions.setAttribute('role','group');actions.setAttribute('aria-label','Действия');
+    for(const [name,mask,note]of[['B',64,currentGame.b],['A',128,currentGame.a]]){
       const action=playerElement('div','',actions);action.className='manual-action manual-action-'+name.toLowerCase();
       const button=playerButton(action,name,()=>{});button.dataset.mask=mask;button.setAttribute('aria-label',name+' · '+note);
       playerElement('span',note,action).className='manual-control-note';
@@ -463,10 +492,10 @@
   setInterval(()=>{if(screenOpen&&lease)heartbeat();},4000);
   setInterval(updateClock,250);
   setInterval(()=>{if(screenOpen&&playing)saveState();},15000);
-  window.bunnyMario={open,refreshAccess,refreshButtons,isPlaying:()=>playing,
+  window.bunnyMario={open,openLibrary,refreshAccess,refreshButtons,isPlaying:()=>playing,
     isPaused:()=>quotaPaused||Boolean(runtime?.isPaused()),
     screenChanged(){if(screenOpen&&phase!=='player-mario')leave();},
-    playerChanged(){leave();access=null;accessVersion++;refreshButtons();refreshAccess();},
+    playerChanged(){libraryVersion++;leave();access=null;accessVersion++;refreshButtons();refreshAccess();},
   };
   refreshButtons();if(activePlayer)refreshAccess();
 })();

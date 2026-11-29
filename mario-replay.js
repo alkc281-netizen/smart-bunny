@@ -561,7 +561,65 @@
     else schedulePlayback();
   });
 
+  // Only these verified cartridges can be launched; the files stay on the private server.
+  const games=Object.freeze([{"id":"mario","title":"Марио","subtitle":"Super Mario Bros.","cover":"mario.png","a":"Прыжок","b":"Бег / огонь","hint":"START — начать игру и поставить на паузу."},{"id":"mermaid","title":"Русалочка","subtitle":"The Little Mermaid","cover":"mermaid.png","a":"Пузырь / прыжок","b":"Плыть быстрее","hint":"Стрелки — плыть. Вверх + A — выпрыгнуть на уступ.","size":131088,"mapper":2,"crc":149657563},{"id":"kirby","title":"Кирби","subtitle":"Kirby’s Adventure","cover":"kirby.png","a":"Прыжок / полёт","b":"Вдох / умение","hint":"Вверх — дверь. Вниз — проглотить. SELECT — сбросить умение.","size":786448,"mapper":4,"crc":2667403095},{"id":"chipdale","title":"Чип и Дейл","subtitle":"Rescue Rangers","cover":"chipdale.jpg","a":"Прыжок","b":"Взять / бросить","hint":"В оригинальном меню выбери одного игрока: 1 PLAYER.","size":262160,"mapper":1,"crc":299531845},{"id":"ducktales","title":"Утиные истории","subtitle":"DuckTales","cover":"ducktales.jpg","a":"Прыжок","b":"Трость","hint":"Вниз + A — прыжки на трости. START — выбор и пауза.","size":131088,"mapper":2,"crc":112825522}].map(game=>Object.freeze(game)));
+  const gameRoms=new Map();
+  function cartridgeCrc(bytes) {
+    let crc=-1;
+    for(const byte of bytes){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+    return (crc^-1)>>>0;
+  }
+  async function readGameRom(game) {
+    if(gameRoms.has(game.id))return gameRoms.get(game.id);
+    const response=await fetch('assets/emulation/nes/'+game.id+'.nes');
+    if(!response.ok)throw Error('Не удалось загрузить игру. Проверь соединение и войди в профиль.');
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    const mapper=(bytes[6]>>4)|(bytes[7]&0xf0);
+    if(bytes.length!==game.size||bytes[0]!==0x4e||bytes[1]!==0x45||bytes[2]!==0x53||bytes[3]!==0x1a||mapper!==game.mapper||cartridgeCrc(bytes)!==game.crc)
+      throw Error('Игровой файл повреждён. Обнови страницу или сообщи родителю.');
+    gameRoms.set(game.id,bytes);return bytes;
+  }
+  function nativeGamePaused(id,nes) {
+    const m=nes.cpu.mem;
+    if(id==='chipdale')return m[0x98]===1;
+    if(id==='ducktales')return m[0xe6]===1;
+    if(id==='mermaid'){
+      // The Capcom coroutine scheduler stores the suspended stack pointer in $82.
+      // The live main coroutine waits at $EB79 only inside the native pause menu.
+      const sp=m[0x82];return m[0x100+sp+3]===0x7b&&m[0x100+sp+4]===0xeb;
+    }
+    if(id==='kirby'){
+      // Active script 09 is the native pause screen ($38:AFC9-B044).
+      // Ignore free slots: their old script pointers remain after resuming.
+      const free=new Set();let slot=m[0x6034];
+      for(let count=0;slot<32&&count<32&&!free.has(slot);count++){free.add(slot);slot=m[0x6320+slot];}
+      for(let i=0;i<32;i++){
+        const pc=m[0x6380+i]|(m[0x63a0+i]<<8);
+        if(!free.has(i)&&m[0x63c0+i]===0x38&&pc>=0xafc9&&pc<=0xb044)return true;
+      }
+    }
+    return false;
+  }
+
   window.bunnyReplay={
+    games,
+    async manualGame(id,render) {
+      if(id==='mario')return this.manual(null,render);
+      const game=games.find(item=>item.id===id);if(!game)throw Error('Игра не найдена.');
+      cancelSecret(false);secretDialog.close();manualActive=true;stopPlayback();
+      const version=++loadVersion;
+      const gameRom=await readGameRom(game),engine=await loadReplayEngine();
+      if(version!==loadVersion||!manualActive)return null;
+      const runtime=makeSession(engine,gameRom,render,recordSample,false);
+      return {
+        step(buttons){sampleCount=0;runtime.step(buttons);playEffectSamples();},
+        isPaused(){return nativeGamePaused(id,runtime.nes);},
+        releaseInput(){runtime.release();},
+        snapshot(){runtime.release();return runtime.nes.toJSON();},
+        restore(state){runtime.restore(state,0);runtime.release();},
+        silence:stopEffectsPlayback,
+      };
+    },
     setEffectsVolume,
     async manual(level,render) {
       cancelSecret(false);secretDialog.close();
