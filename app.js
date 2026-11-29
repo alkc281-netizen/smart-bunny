@@ -30,7 +30,7 @@ function wait(ms,fn){const token=++taskToken;clearTimeout(timeout);pendingTask={
 function mood(name=''){$('rabbit').className='rabbit '+name}
 function message(text){$('message').textContent=text}
 function panels(){['game-menu','math-modes','math-menu','school-menu','school-table','answers','keypad','digits','settings','finished','russian-menu','russian-detail'].forEach(id=>setVisible(id,false))}
-const audioBuffers=new Map(),retiringMusic=new Set(),players=new Map();
+const audioBuffers=new Map(),effectBuffers=new Map(),retiringMusic=new Set(),players=new Map();
 let loopManifest=null,audioHidden=false,musicProfile=null,roundAudio=null,audioFanfare=null,audioSettingsRevision=0;
 const audioSettingsDefaults={autoMusic:true,selectedMusic:0,enableMusic:true,enableVictory:true,mute:false,musicVolume:.35,fxVolume:.65,taskVolume:.65};
 const audioPreferenceKey=field=>'bunny-audio-'+field;
@@ -79,7 +79,8 @@ async function startMusic(preview=false){
   setAudioLevel();source.start(now);$('track-label').textContent='♫ '+music[index].name;
  }catch(e){if(token===musicGeneration){$('track-label').textContent='Музыка недоступна — попробуй ещё раз';console.warn('Music playback:',e)}}
 }
-function warmAudio(){if(!ensureAudio())return;loadAudio('assets/audio/smb_stage_clear.wav').catch(()=>{});loadLoops().catch(()=>{})}
+function warmEffect(name){const url='assets/audio/'+effects[name];return loadAudio(url).then(buffer=>{effectBuffers.set(name,buffer);return buffer})}
+function warmAudio(){if(!ensureAudio())return;for(const name of ['tap','coin','wrong','retry','jump','bonus','win'])warmEffect(name).catch(()=>{});loadLoops().catch(()=>{})}
 function resumeWantedMusic(){if(musicWanted&&musicAllowed())startMusic(musicPreview)}
 function albumRewardSound(){} // Opening an album is a view, never a new reward event.
 function playFanfare(name='win'){
@@ -100,8 +101,24 @@ function sound(name){
  if(musicScreen()==='player-mario'||mute||audioHidden||document.hidden||!ensureAudio())return;
  if(['win','stickerClear','collectionClear'].includes(name))return playFanfare(name);
  if(audioFanfare||!effects[name])return;
- const audio=new Audio('assets/audio/'+effects[name]);audio.volume=['coin','wrong','retry','bonus'].includes(name)?taskVolume:fxVolume;players.set(audio,name);
- const done=()=>players.delete(audio);audio.addEventListener('ended',done,{once:true});audio.addEventListener('error',done,{once:true});audio.play().catch(done);return audio;
+ // Short feedback effects use decoded buffers, not a new streamed media request per tap.
+ // A slow first download is discarded rather than playing feedback over a later question.
+ const owner=musicProfile,token=taskToken,requested=performance.now();
+ const player={source:null,gain:null,cancelled:false,_volume:['coin','wrong','retry','bonus'].includes(name)?taskVolume:fxVolume,
+  pause(){this.cancelled=true;try{this.source?.stop()}catch{}},get volume(){return this._volume},
+  set volume(v){this._volume=v;if(this.gain)this.gain.gain.setTargetAtTime(v,audioCtx.currentTime,.015)}};
+ players.set(player,name);
+ const done=()=>{players.delete(player);player.source?.disconnect();player.gain?.disconnect();};
+ const play=buffer=>{
+  if(player.cancelled||!players.has(player)||owner!==musicProfile||mute||audioHidden||document.hidden||audioFanfare||musicScreen()==='player-mario'){done();return;}
+  const source=audioCtx.createBufferSource(),gain=audioCtx.createGain();player.source=source;player.gain=gain;
+  source.buffer=buffer;source.connect(gain);gain.connect(audioCtx.destination);gain.gain.value=player.volume;
+  source.onended=done;source.start();
+ };
+ const cached=effectBuffers.get(name);
+ if(cached)play(cached);
+ else warmEffect(name).then(buffer=>{if(taskToken!==token||performance.now()-requested>250){done();return;}play(buffer);}).catch(done);
+ return player;
 }
 function stopEffects(includeVictory=false){for(const [player,name] of players){if(audioFanfare===player&&!includeVictory)continue;player.pause();players.delete(player);if(audioFanfare===player)audioFanfare=null;}setAudioLevel()}
 function victorySound(){if(roundAudio&&!roundAudio.played)return;stopEffects(true);playVictory()}
