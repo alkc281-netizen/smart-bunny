@@ -76,6 +76,31 @@
     ctx.restore();
   }
 
+  function fixKirbySpriteTiles(nes) {
+    const ppu=nes.ppu,original=ppu.renderSpritesPartially;
+    // JSNES 2.1.0 subtracts one twice for odd 8x16 tile IDs. Keep the fix
+    // local to Kirby; the CPU, mapper, OAM and serialized checkpoints stay native.
+    ppu.renderSpritesPartially=function(start,count,priority){
+      if(this.f_spriteSize!==1)return original.call(this,start,count,priority);
+      if(this.f_spVisibility!==1)return;
+      for(let scan=Math.max(0,start);scan<Math.min(240,start+count);scan++){
+        const base=scan*32;
+        for(let i=0;i<this.scanlineSpriteCount[scan];i++){
+          const offset=base+i*4,oam=this.scanlineSecondaryOAM;
+          const y=oam[offset]+1,tile=oam[offset+1],attr=oam[offset+2],x=oam[offset+3];
+          const row=scan-y,vertical=(attr>>7)&1;
+          if(row<0||row>=16||((attr>>5)&1)!==priority)continue;
+          const half=row>>3,part=vertical?1-half:half;
+          const pattern=(tile&1)*256+(tile&0xfe);
+          this.ptTile[pattern+part].render(this.buffer,0,row&7,8,(row&7)+1,
+            x,y+half*8,(attr&3)*4,this.sprPalette,(attr>>6)&1,vertical,i,this.pixrendered);
+          this.nes.mmap.latchAccess((tile&1)*0x1000+(tile&0xfe)*16+8);
+          this.nes.mmap.latchAccess((tile&1)*0x1000+((tile&0xfe)+1)*16+8);
+        }
+      }
+    };
+  }
+
   const replayFrameMs = 1000 / 60.0988138974405;
   const assets = 'assets/emulation/';
   const levelTitle=level=>`${Math.floor(level/4)+1}-${level%4+1}`;
@@ -681,12 +706,13 @@
       let runtime;
       const translatedRender=id==='kirby'?buffer=>render(buffer,runtime?kirbyCaption(runtime.nes):null):render;
       runtime=makeSession(engine,gameRom,translatedRender,recordSample,false);
+      if(id==='kirby')fixKirbySpriteTiles(runtime.nes);
       return {
         step(buttons){sampleCount=0;runtime.step(buttons);playEffectSamples();},
         isPaused(){return nativeGamePaused(id,runtime.nes);},
         releaseInput(){runtime.release();},
         snapshot(){runtime.release();return runtime.nes.toJSON();},
-        restore(state){runtime.restore(state,0);runtime.release();},
+        restore(state){runtime.restore(state,0);if(id==='kirby')fixKirbySpriteTiles(runtime.nes);runtime.release();},
         silence:stopEffectsPlayback,
       };
     },
