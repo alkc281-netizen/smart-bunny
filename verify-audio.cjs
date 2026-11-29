@@ -33,7 +33,17 @@ function harness(){
  h.run("stopEffects(true);phase='finished';planRoundAudio('r2','sonya');completeRoundAudio('r2','sonya',{kind:'collection',collections:[{name:'Микки Маус'}]})");await h.resolveAll();assert.match(h.els.get('message').textContent,/Коллекция собрана: Микки Маус/);assert.equal(h.run('audioFanfare!==null'),true);
  h.document.hidden=true;h.listeners.visibilitychange();assert.equal(h.run('players.size'),0);h.document.hidden=false;h.listeners.visibilitychange();await h.flush();assert.equal(h.run('audioFanfare'),null,'Resume does not replay fanfare');
  const late=harness();late.run("begin('add')");await late.flush();late.document.hidden=true;late.listeners.visibilitychange();await late.resolveAll();assert.equal(late.run('musicNodes.length'),0,'Late load cannot start while hidden');late.document.hidden=false;late.listeners.visibilitychange();await late.resolveAll();assert.equal(late.run('musicNodes.length'),1);
+ const quick=harness();await quick.resolveAll();quick.run('warmAudio()');await quick.resolveAll();
+ const requestCount=quick.requests.length,sourceCount=quick.nodes.length;
+ quick.run("for(let i=0;i<50;i++){sound('tap');sound('coin');}");
+ assert.equal(quick.requests.length,requestCount,'100 warmed feedback sounds cause no network requests');
+ assert.equal(quick.nodes.length,sourceCount+100,'Warmed feedback starts immediately without awaiting network');
+ quick.run('stopEffects(true)');assert.ok(quick.nodes.slice(sourceCount).every(n=>n.stopped),'All cached effects stop on exit/background');
+ const delayed=harness();await delayed.resolveAll();delayed.run("sound('coin');cancelTask()");await delayed.resolveAll();
+ assert.equal(delayed.nodes.filter(n=>!n.loop&&n.started).length,0,'Slow feedback must not sound over a later question');
+ const profile=harness();await profile.resolveAll();profile.run("sound('coin');loadAudioProfile({id:'other',preferences:{}})");await profile.resolveAll();
+ assert.equal(profile.nodes.filter(n=>!n.loop&&n.started).length,0,'Late feedback cannot follow another player');
  const nes=harness();nes.run("stopMusic();game=null;phase='player-mario';startMusic();sound('tap');playFanfare('win')");await nes.resolveAll();assert.equal(nes.run('musicNodes.length'),0);assert.equal(nes.run('players.size'),0);nes.run("phase='settings';settingsSnapshot={phase:'player-mario'};startMusic(true)");await nes.resolveAll();assert.equal(nes.run('musicNodes.length'),0);nes.run('settingsSnapshot=null;home()');await nes.resolveAll();assert.equal(nes.run('musicNodes.length'),1);
  const e=harness();await e.flush();for(const r of e.requests.splice(0))r.reject(new Error('offline'));await e.flush();assert.match(e.els.get('track-label').textContent,/недоступна/);e.run('startMusic()');await e.resolveAll();assert.equal(e.run('musicNodes.length'),1);
- console.log('PASS audio: ten themes; source continuity; hidden clock suspension and resume; stale loads; profile preferences; separate volumes; one award sound; collection congratulations; NES exclusion; network retry.');
+ console.log('PASS audio: 100 cached feedback taps with zero network requests; stale feedback isolation; ten themes; source continuity; hidden clock suspension and resume; stale loads; profile preferences; separate volumes; one award sound; collection congratulations; NES exclusion; network retry.');
 })().catch(e=>{console.error(e);process.exitCode=1});
