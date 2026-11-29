@@ -15,7 +15,7 @@
   let quotaPaused=false,frozenRemaining=0,timerRevision=0,leaseOperations=Promise.resolve();
   let runtime=null,lease=null,deadline=0,verifiedUntil=0;
   let playing=false,loading=false,frameRequest=0,lastFrame=null,heartbeatFlight=null,heartbeatVersion=-1;
-  let canvas,status,pauseButton,startButton,clock;
+  let canvas,status,pauseButton,startButton,clock,frameRender;
   let pendingPress=0,audioPrimed=false;
   const tapFrames=new Map(),touchPanels=new WeakSet();
   const nativeTouch='ontouchstart' in window;
@@ -102,7 +102,7 @@
 
   function leave() {
     if(!screenOpen)return;
-    saveState();pause();screenOpen=false;generation++;runtime=null;lease=null;
+    saveState();pause();screenOpen=false;generation++;runtime=null;lease=null;frameRender=null;
     $('app').classList.remove('manual-playing');
     window.bunnyReplay?.stopManual();
   }
@@ -233,7 +233,9 @@
           if(frames<=1)tapFrames.delete(button);else tapFrames.set(button,frames-1);
         }
         runtime.step(mask);
-      }}catch{pause('Не удалось продолжить. Вернись к заданиям и открой игру ещё раз.');return;}
+      }
+      frameRender?.flush();
+      }catch{pause('Не удалось продолжить. Вернись к заданиям и открой игру ещё раз.');return;}
       const nativePaused=runtime.isPaused();
       syncQuotaTimer(nativePaused);
       pauseButton.setAttribute('aria-pressed',String(nativePaused));
@@ -360,8 +362,8 @@
     if(current!==generation||!screenOpen||activePlayer?.id!==player)return;
     startButton.disabled=true;pauseButton.disabled=true;
     try {
-      const context=canvas.getContext('2d'),image=context.createImageData(256,240),pixels=new Uint32Array(image.data.buffer);
-      const render=buffer=>{for(let i=0;i<pixels.length;i++)pixels[i]=0xff000000|buffer[i];context.putImageData(image,0,0);};
+      const render=window.bunnyReplay.createRenderer(canvas,{deferred:true});
+      frameRender=render;
       const next=currentGame.id==='mario'?await window.bunnyReplay.manual(null,render):await window.bunnyReplay.manualGame(currentGame.id,render);
       if(!next||current!==generation||activePlayer?.id!==player||!screenOpen)return;
       runtime=next;
