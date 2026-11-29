@@ -1,6 +1,6 @@
 const fs=require('node:fs');
 let harness=fs.readFileSync(__dirname+'/verify-mario-worlds.cjs','utf8').split('(async()=>{')[0];
-harness=harness.replace('window.routeTest={verifyRoute','window.kirbyLanguageTest={kirbyCaption,paintNativeTranslation,kirbyRussianAbilities,kirbyRussianNormal};window.routeTest={verifyRoute');
+harness=harness.replace('window.routeTest={verifyRoute','window.kirbyLanguageTest={kirbyCaption,paintNativeTranslation,kirbyRussianAbilities,kirbyRussianNormal,fixKirbySpriteTiles};window.routeTest={verifyRoute');
 const tests=`
 (async()=>{
  const k=window.kirbyLanguageTest;assert.equal(k.kirbyRussianAbilities.length,25);
@@ -17,7 +17,7 @@ const tests=`
   const paused=runtime.snapshot();runtime.restore(paused);step(1);assert.equal(caption.ability,ability,'Restored English save gets Russian help without migration');
   step(2,16);step(90);assert.equal(runtime.isPaused(),false);assert.equal(caption,null,'Translation disappears after native resume');
  }
- runtime.restore(ready);const control=new engine.NES({onFrame(){},onAudioSample(){}});control.loadROM(new Uint8Array(fs.readFileSync(root+'/assets/emulation/nes/kirby.nes')));control.fromJSON(structuredClone(ready));
+ runtime.restore(ready);const control=new engine.NES({onFrame(){},onAudioSample(){}});control.loadROM(new Uint8Array(fs.readFileSync(root+'/assets/emulation/nes/kirby.nes')));control.fromJSON(structuredClone(ready));k.fixKirbySpriteTiles(control);
  for(let i=0;i<30;i++){runtime.step(0);control.frame();}const result=runtime.snapshot();
  assert.deepEqual(result.cpu,control.toJSON().cpu,'Read-only translation cannot change emulation');assert.deepEqual(result.ppu.buffer,Array.from(control.ppu.buffer),'Original NES framebuffer stays unchanged');
  for(const id of ['mermaid','chipdale','ducktales']){let extra='unset';const game=await window.bunnyReplay.manualGame(id,(_buffer,info)=>extra=info);for(let i=0;i<60;i++)game.step(0);assert.equal(extra,undefined,'Other games remain unchanged');}
