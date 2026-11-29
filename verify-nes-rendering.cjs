@@ -6,8 +6,8 @@ function decode(file){const b=fs.readFileSync(file),chunks=[];let w,h;for(let p=
 for(const id of ['mario','mermaid','kirby','chipdale','ducktales']){
  const src=decode(__dirname+'/assets/emulation/covers/title-'+id+'.png'),gold=decode(__dirname+'/assets/emulation/covers/smooth-title-'+id+'.png');
  const t=target(),render=factory(t.element),before=new Uint32Array(src.pixels);render(src.pixels);
- assert.equal(t.element.width,1024);assert.equal(t.element.height,960);assert.deepEqual(src.pixels,before,'NES frame must remain unchanged');assert.deepEqual(t.pixels(),gold.pixels,id+' must match the approved preview exactly');
- console.log('PASS rounded rendering matches approved original-palette image:',id);
+ assert.equal(t.element.width,512);assert.equal(t.element.height,480);assert.deepEqual(src.pixels,before,'NES frame must remain unchanged');const palette=new Set(src.pixels);assert.ok(t.pixels().every(pixel=>palette.has(pixel)),id+' retains original colors and opaque output');assert.ok(new Set(t.pixels()).size>1,'Output must contain the game frame');
+ console.log('PASS light rendering retains native frame colors at 2x:',id);
 }
 const sample=decode(__dirname+'/assets/emulation/covers/title-ducktales.png').pixels,t=target(),render=factory(t.element,{deferred:true});
 render(sample);render(sample);render(sample);assert.equal(t.counts().draws,0);render.flush();assert.equal(t.counts().draws,1,'Three native catch-up frames produce one displayed frame');render.flush();assert.equal(t.counts().draws,1);

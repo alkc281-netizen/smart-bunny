@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  // Same two Scale2x passes as the approved contour preview. These buffers are
+  // One Scale2x pass keeps light rounding without the stronger doubled filter. Buffers are
   // presentation-only: NES memory, audio, collisions and controller polling stay native.
   function roundNesPixels(input,width,height,output,opaque=false) {
     const stride=width*2,alpha=opaque?0xff000000:0;
@@ -24,14 +24,13 @@
     }
   }
   function createRoundedRenderer(target,{deferred=false}={}) {
-    target.width=1024;target.height=960;
-    const ctx=target.getContext('2d'),image=ctx.createImageData(1024,960);
-    const output=new Uint32Array(image.data.buffer),middle=new Uint32Array(512*480);
+    target.width=512;target.height=480;
+    const ctx=target.getContext('2d'),image=ctx.createImageData(512,480);
+    const output=new Uint32Array(image.data.buffer);
     const pending=deferred?new Uint32Array(256*240):null;
     let dirty=false;
     function draw(buffer){
-      roundNesPixels(buffer,256,240,middle);
-      roundNesPixels(middle,512,480,output,true);
+      roundNesPixels(buffer,256,240,output,true);
       ctx.putImageData(image,0,0);
     }
     const render=buffer=>{if(deferred){pending.set(buffer);dirty=true;}else draw(buffer);};
