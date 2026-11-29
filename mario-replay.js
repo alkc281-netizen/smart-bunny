@@ -28,16 +28,54 @@
     const ctx=target.getContext('2d'),image=ctx.createImageData(512,480);
     const output=new Uint32Array(image.data.buffer);
     const pending=deferred?new Uint32Array(256*240):null;
-    let dirty=false;
-    function draw(buffer){
+    let dirty=false,pendingCaption=null;
+    function draw(buffer,caption){
       roundNesPixels(buffer,256,240,output,true);
       ctx.putImageData(image,0,0);
+      paintNativeTranslation(ctx,caption);
     }
-    const render=buffer=>{if(deferred){pending.set(buffer);dirty=true;}else draw(buffer);};
+    const render=(buffer,caption=null)=>{if(deferred){pending.set(buffer);pendingCaption=caption;dirty=true;}else draw(buffer,caption);};
     // Catch-up frames still run at native speed, but only the latest image is filtered.
-    render.flush=()=>{if(dirty){dirty=false;draw(pending);}};
+    render.flush=()=>{if(dirty){dirty=false;draw(pending,pendingCaption);}};
     return render;
   }
+  const kirbyRussianAbilities=Object.freeze([["ОГОНЬ","Нажимай B, чтобы выдыхать пламя и поджигать врагов перед Кирби."],["ИСКРА","Нажми B: электрический разряд вокруг Кирби поразит приблизившихся врагов."],["БУМЕРАНГ","Нажми B, чтобы бросить острый бумеранг. Он летит вперёд и возвращается к Кирби."],["МЕЧ","Нажимай B, чтобы атаковать мечом. Попробуй ударить и во время прыжка!"],["ОГНЕННЫЙ ШАР","Нажми B: Кирби превратится в огненный шар и стремительно полетит вперёд."],["ЛАЗЕР","Нажми B, чтобы выстрелить лазером. Луч отражается от наклонных поверхностей."],["МИКРОФОН","Нажми B, чтобы оглушить врагов мощным голосом. Способность можно использовать три раза."],["КОЛЕСО","Нажми B, чтобы стать быстрым колесом. Меняй направление стрелками. Нажми B ещё раз, чтобы остановиться."],["МОЛОТ","Нажимай B, чтобы бить молотом. Используй его на земле и в прыжке!"],["ЗОНТИК","Нажми B, чтобы ударить зонтиком. Раскрытый зонтик помогает плавно опускаться после прыжка."],["СОН","Кирби заснул! Немного подожди: он проснётся и снова сможет двигаться."],["ИГЛЫ","Нажми B, чтобы покрыться иглами. Приблизившиеся враги получат укол!"],["ЛЁД","Нажми B, чтобы выдыхать ледяной воздух и замораживать врагов. Ледяные глыбы можно толкать."],["ЗАМОРОЗКА","Нажми B: морозная сила вокруг Кирби заморозит близких врагов."],["СУПЕРПРЫЖОК","Нажми B, чтобы взлететь очень высоко и поразить врагов на пути вверх."],["ЛУЧ","Нажми B, чтобы атаковать врагов перед собой энергетическим лучом."],["КАМЕНЬ","Нажми B, чтобы стать тяжёлым камнем и упасть на врагов. Ещё одно нажатие B вернёт обычный облик."],["МЯЧ","Нажми B, чтобы стать упругим мячом. Отскакивай от земли и старайся прыгнуть повыше!"],["СМЕРЧ","Нажми B, чтобы превратиться в смерч. Двигайся к врагам и поднимайся в воздух!"],["ВЗРЫВ","Нажми B, чтобы устроить мощный взрыв и поразить врагов на экране. Эта сила используется один раз."],["СВЕТ","Нажми B, чтобы осветить тёмную комнату. Осмотрись: там может скрываться что-нибудь полезное!"],["БРОСОК НАЗАД","Кирби освоил борцовский приём — бросок назад. Захвати противника и продемонстрируй свою силу!"],["БРОСОК","Захвати врага и брось его, словно звезду! Используй одного противника, чтобы победить остальных."],["ЛЕТАЮЩАЯ ТАРЕЛКА","Удерживай B для зарядки, затем отпусти. У этой способности четыре разных способа атаки!"],["ЗВЁЗДНЫЙ ЖЕЗЛ","Последний рывок! Стреляй звёздами, чтобы победить последнего врага!"]].map(entry=>Object.freeze(entry)));
+  const kirbyRussianNormal=Object.freeze(["ОБЫЧНЫЙ","Нажми ↓, когда у Кирби во рту враг, чтобы скопировать его особую способность!"]);
+  function kirbyCaption(nes) {
+    const m=nes.cpu.mem,free=new Set();let slot=m[0x6034];
+    for(let n=0;slot<32&&n<32&&!free.has(slot);n++){free.add(slot);slot=m[0x6320+slot];}
+    // Only paint the finished native ability-help page, never its fade/transition.
+    for(let i=0;i<32;i++){
+      const pc=m[0x6380+i]|m[0x63a0+i]<<8;
+      if(!free.has(i)&&m[0x63c0+i]===0x38&&(pc===0xaff3||pc===0xb016)){
+        const ability=m[0x5e3],entry=ability>=26?kirbyRussianNormal:kirbyRussianAbilities[ability];
+        return entry?{kind:'kirby-help',ability,title:entry[0],text:entry[1]}:null;
+      }
+    }
+    return null;
+  }
+  function paintNativeTranslation(ctx,caption) {
+    if(caption?.kind!=='kirby-help')return;
+    ctx.save();ctx.scale(2,2);
+    // Keep the native border, icons and character illustration in their original positions.
+    ctx.fillStyle='#ffffff';ctx.fillRect(88,23,80,10);ctx.fillRect(40,43,176,91);
+    ctx.textBaseline='middle';ctx.textAlign='center';ctx.fillStyle='#b51e00';
+    ctx.font='bold 8px Georgia, serif';
+    if(ctx.measureText(caption.title).width>76)ctx.font='bold 6.5px Georgia, serif';
+    ctx.fillText(caption.title,128,28,76);
+    ctx.fillStyle='#151515';ctx.textAlign='left';ctx.font='9px system-ui, sans-serif';
+    const lines=[];let line='';
+    for(const word of caption.text.split(' ')){
+      const next=line?line+' '+word:word;
+      if(line&&ctx.measureText(next).width>162){lines.push(line);line=word;}else line=next;
+    }
+    if(line)lines.push(line);
+    const step=lines.length>5?11.5:14;
+    const top=88-(lines.length-1)*step/2;
+    for(let i=0;i<lines.length;i++)ctx.fillText(lines[i],46,top+i*step);
+    ctx.restore();
+  }
+
   const replayFrameMs = 1000 / 60.0988138974405;
   const assets = 'assets/emulation/';
   const levelTitle=level=>`${Math.floor(level/4)+1}-${level%4+1}`;
@@ -640,7 +678,9 @@
       const version=++loadVersion;
       const gameRom=await readGameRom(game),engine=await loadReplayEngine();
       if(version!==loadVersion||!manualActive)return null;
-      const runtime=makeSession(engine,gameRom,render,recordSample,false);
+      let runtime;
+      const translatedRender=id==='kirby'?buffer=>render(buffer,runtime?kirbyCaption(runtime.nes):null):render;
+      runtime=makeSession(engine,gameRom,translatedRender,recordSample,false);
       return {
         step(buttons){sampleCount=0;runtime.step(buttons);playEffectSamples();},
         isPaused(){return nativeGamePaused(id,runtime.nes);},
