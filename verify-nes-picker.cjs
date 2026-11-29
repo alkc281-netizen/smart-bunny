@@ -10,17 +10,17 @@ const tests=`
  const flush=async()=>{for(let i=0;i<35;i++)await Promise.resolve();};
  window.bunnyReplay.manualGame=async id=>{const item={marker:id};states.set(id,item);return {step(){},isPaused:()=>false,snapshot:()=>({marker:item.marker}),restore(state){h.restored.push(state.marker);item.marker=state.marker;},releaseInput(){},silence(){}};};
  h.setMarker('mario-kept');await window.bunnyMario.openLibrary();assert.equal(h.c.phase,'player-nes-library');assert.equal(window.bunnyMario.isPlaying(),false);
- const choices=h.$('player-panel').querySelectorAll('button').filter(b=>b.dataset.game);assert.equal(choices.length,7,'All seven games are selectable');
+ const choices=h.$('player-panel').querySelectorAll('button').filter(b=>b.dataset.game);assert.equal(choices.length,8,'All eight games are selectable');
  await choices.find(b=>b.dataset.game==='mermaid').click();await flush();assert.equal(h.c.phase,'player-mario');states.get('mermaid').marker='ariel-stage-2';
  await window.bunnyMario.openLibrary();await window.bunnyMario.open('chipdale');await flush();states.get('chipdale').marker='chip-zone-b';
  await window.bunnyMario.openLibrary();await window.bunnyMario.open('mermaid');await flush();assert.equal(states.get('mermaid').marker,'ariel-stage-2');
  await window.bunnyMario.openLibrary();await window.bunnyMario.open('chipdale');await flush();assert.equal(states.get('chipdale').marker,'chip-zone-b');
  await window.bunnyMario.openLibrary();await window.bunnyMario.open();await flush();assert.equal(h.restored.at(-1),'mario-kept','Original Mario save remains in its original key');
- for(const id of ['bubblebobble','lolo']){h.c.home();await window.bunnyMario.open(id);await flush();states.get(id).marker=id+'-kept';await window.bunnyMario.openLibrary();await window.bunnyMario.open(id);await flush();assert.equal(states.get(id).marker,id+'-kept');}
+ for(const id of ['bubblebobble','lolo','ducktales','ducktales2']){h.c.home();await window.bunnyMario.open(id);await flush();states.get(id).marker=id+'-kept';await window.bunnyMario.openLibrary();await window.bunnyMario.open(id);await flush();assert.equal(states.get(id).marker,id+'-kept');}
  h.c.home();const count=h.restored.length;h.c.activePlayer={id:'other'};await window.bunnyMario.open('mermaid');await flush();assert.equal(h.restored.length,count,'Other child starts with a separate save');
  h.c.home();h.c.activePlayer={id:'test'};await window.bunnyMario.open('mermaid');await flush();assert.equal(states.get('mermaid').marker,'ariel-stage-2');
  h.c.home();await window.bunnyMario.open('unknown');await flush();assert.equal(h.startedLevels.at(-1),null,'Unknown id cannot load an arbitrary cartridge');
- console.log('PASS seven selectable games, pause on picker, independent per-game/per-child continuation, retained Mario save and allowlisted fallback');
+ console.log('PASS eight selectable games, pause on picker, independent per-game/per-child continuation, retained Mario save and allowlisted fallback');
 })().catch(error=>{console.error(error);process.exitCode=1});
 `;
 new Function('require','__dirname',harness+tests)(require,__dirname);
