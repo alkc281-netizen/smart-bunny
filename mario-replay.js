@@ -1,6 +1,44 @@
 'use strict';
 
 (() => {
+  // Same two Scale2x passes as the approved contour preview. These buffers are
+  // presentation-only: NES memory, audio, collisions and controller polling stay native.
+  function roundNesPixels(input,width,height,output,opaque=false) {
+    const stride=width*2,alpha=opaque?0xff000000:0;
+    for(let y=0;y<height;y++){
+      const row=y*width,up=y?row-width:row,down=y+1<height?row+width:row;
+      let dest=y*2*stride;
+      for(let x=0;x<width;x++,dest+=2){
+        const center=input[row+x],above=input[up+x],below=input[down+x];
+        const left=input[row+(x?x-1:x)],right=input[row+(x+1<width?x+1:x)];
+        if(above!==below&&left!==right){
+          output[dest]=alpha|(left===above?left:center);
+          output[dest+1]=alpha|(above===right?right:center);
+          output[dest+stride]=alpha|(left===below?left:center);
+          output[dest+stride+1]=alpha|(below===right?right:center);
+        }else{
+          const color=alpha|center;
+          output[dest]=output[dest+1]=output[dest+stride]=output[dest+stride+1]=color;
+        }
+      }
+    }
+  }
+  function createRoundedRenderer(target,{deferred=false}={}) {
+    target.width=1024;target.height=960;
+    const ctx=target.getContext('2d'),image=ctx.createImageData(1024,960);
+    const output=new Uint32Array(image.data.buffer),middle=new Uint32Array(512*480);
+    const pending=deferred?new Uint32Array(256*240):null;
+    let dirty=false;
+    function draw(buffer){
+      roundNesPixels(buffer,256,240,middle);
+      roundNesPixels(middle,512,480,output,true);
+      ctx.putImageData(image,0,0);
+    }
+    const render=buffer=>{if(deferred){pending.set(buffer);dirty=true;}else draw(buffer);};
+    // Catch-up frames still run at native speed, but only the latest image is filtered.
+    render.flush=()=>{if(dirty){dirty=false;draw(pending);}};
+    return render;
+  }
   const replayFrameMs = 1000 / 60.0988138974405;
   const assets = 'assets/emulation/';
   const levelTitle=level=>`${Math.floor(level/4)+1}-${level%4+1}`;
@@ -39,8 +77,7 @@
   const context = canvas.getContext('2d');
   if (!context) return;
 
-  const image = context.createImageData(256,240);
-  const pixels = new Uint32Array(image.data.buffer);
+  const paint = createRoundedRenderer(canvas);
   let dependencies;
   let rom;
   const verifiedLevels = new Map();
@@ -79,7 +116,8 @@
   const secretNotice=$('nes-secret-notice'),secretText=$('nes-secret-text');
   const secretsButton=$('nes-secrets'),secretDialog=$('nes-secret-dialog');
   const secretList=$('nes-secret-list'),secretViewer=$('nes-secret-viewer');
-  const secretCanvas=$('nes-secret-picture'),secretContext=secretCanvas.getContext('2d');
+  const secretCanvas=$('nes-secret-picture');
+  const paintSecret=createRoundedRenderer(secretCanvas);
 
   function discoveries(){
     try {const ids=JSON.parse(readPlayerPreference(discoveryKey,'[]'));return new Set(Array.isArray(ids)?ids.filter(id=>secrets.some(s=>s.id===id)):[]);}catch{return new Set();}
@@ -137,10 +175,7 @@
       const data=await prepareSecret(record,engine,bytes,run);
       if(!data||!secretLive(run))return;
       rom=bytes;run.data=data;
-      const render=inline?paint:buffer=>{
-        const picture=secretContext.createImageData(256,240),out=new Uint32Array(picture.data.buffer);
-        for(let i=0;i<out.length;i++)out[i]=0xff000000|buffer[i];secretContext.putImageData(picture,0,0);
-      };
+      const render=inline?paint:paintSecret;
       run.runtime=makeSession(engine,bytes,render,recordSample);run.runtime.restore(data.packet.startState,data.buttons[0]);isolateEffects(run.runtime.nes);render(data.picture);
       label.textContent=record.hint;
       run.request=requestAnimationFrame(now=>advanceSecret(run,now));
@@ -365,11 +400,6 @@
       if(performance.now()>deadline){await new Promise(resolve=>setTimeout(resolve,0));deadline=performance.now()+8;}
     }
     throw Error('Не удалось запустить уровень '+levelTitle(level)+'.');
-  }
-
-  function paint(buffer) {
-    for (let i=0;i<pixels.length;i++) pixels[i]=0xff000000|buffer[i];
-    context.putImageData(image,0,0);
   }
 
   function stopPlayback() {
@@ -602,6 +632,7 @@
   }
 
   window.bunnyReplay={
+    createRenderer:createRoundedRenderer,
     games,
     async manualGame(id,render) {
       if(id==='mario')return this.manual(null,render);

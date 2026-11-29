@@ -34,7 +34,7 @@ async function harness(){
     assert.equal(session.nes.cpu.mem[0x0e],8,'Original ROM enters active gameplay');
   }
   const runtime={step:mask=>{masks.push(mask);session?.step(mask);},isPaused:()=>false,snapshot:()=>({}),restore(){},silence(){},releaseInput(){released++;session?.release();}};
-  window.bunnyReplay={manual:async level=>{startedLevels.push(level);return runtime;},stopManual(){}};
+  window.bunnyReplay={createRenderer:()=>{const render=()=>{};render.flush=()=>{};return render;},manual:async level=>{startedLevels.push(level);return runtime;},stopManual(){}};
   const c=vm.createContext({window,document,console,$,navigator:{},performance:{now:()=>now},
     activePlayer:{id:'test'},parentSession:true,phase:'menu',mute:true,
     playerElement:(tag,text,parent)=>{const el=new Element(tag,parent);el.textContent=text;return el;},

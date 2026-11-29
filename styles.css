@@ -509,7 +509,7 @@ h1{font-size:26px}
   width: 100%;
   max-height: min(34dvh, 275px);
   object-fit: contain;
-  image-rendering: pixelated;
+  image-rendering: auto;
   background: #14192b;
 }
 .nes-caption {
@@ -576,7 +576,7 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 .manual-view canvas {
   position: absolute; display: block; left: -3.333333%; top: -3.571429%;
   width: 106.666667%; height: 107.142857%; max-width: none; max-height: none;
-  image-rendering: pixelated; pointer-events: none;
+  image-rendering: auto; pointer-events: none;
 }
 .manual-side { position: relative; height: 100%; min-width: 0; }
 .manual-left { margin-left: env(safe-area-inset-left); }
@@ -662,7 +662,7 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 .nes-secret-list{display:grid;gap:8px;margin:16px 0}
 .nes-secret-list button{width:100%;padding:12px;text-align:left;font-size:16px}
 .nes-secret-list button:disabled{opacity:.6}
-#nes-secret-picture{display:block;width:100%;max-width:384px;margin:12px auto;image-rendering:pixelated;background:#10131b}
+#nes-secret-picture{display:block;width:100%;max-width:384px;margin:12px auto;image-rendering:auto;background:#10131b}
 
 .mario-mission-subject {border:2px solid var(--border,#cb90ac);border-radius:16px;text-align:left;margin:12px 0;padding:12px;}
 .mario-mission-topic {display:block;margin:10px 0;}
