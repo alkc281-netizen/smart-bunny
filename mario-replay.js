@@ -118,7 +118,7 @@
   function fixKirbySpriteTiles(nes) {
     const ppu=nes.ppu,original=ppu.renderSpritesPartially;
     // JSNES 2.1.0 subtracts one twice for odd 8x16 tile IDs. Keep the fix
-    // local to Kirby; the CPU, mapper, OAM and serialized checkpoints stay native.
+    // local to verified games; CPU, mapper, OAM and serialized checkpoints stay native.
     ppu.renderSpritesPartially=function(start,count,priority){
       if(this.f_spriteSize!==1)return original.call(this,start,count,priority);
       if(this.f_spVisibility!==1)return;
@@ -693,7 +693,7 @@
   });
 
   // Only these verified cartridges can be launched; the files stay on the private server.
-  const games=Object.freeze([{"id":"mario","title":"Марио","subtitle":"Super Mario Bros.","cover":"smooth-title-mario.png","a":"Прыжок","b":"Бег / огонь","hint":"START — начать игру и поставить на паузу."},{"id":"mermaid","title":"Русалочка","subtitle":"The Little Mermaid","cover":"smooth-title-mermaid.png","a":"Пузырь / прыжок","b":"Плыть быстрее","hint":"Стрелки — плыть. Вверх + A — выпрыгнуть на уступ.","size":131088,"mapper":2,"crc":149657563},{"id":"kirby","title":"Кирби","subtitle":"Kirby’s Adventure","cover":"smooth-title-kirby.png","a":"Прыжок / полёт","b":"Вдох / умение","hint":"Вверх — дверь. Вниз — проглотить. SELECT — сбросить умение.","size":786448,"mapper":4,"crc":2667403095},{"id":"chipdale","title":"Чип и Дейл","subtitle":"Rescue Rangers","cover":"smooth-title-chipdale.png","a":"Прыжок","b":"Взять / бросить","hint":"В оригинальном меню выбери одного игрока: 1 PLAYER.","size":262160,"mapper":1,"crc":299531845},{"id":"ducktales","title":"Утиные истории","subtitle":"DuckTales","cover":"smooth-title-ducktales.png","a":"Прыжок","b":"Трость","hint":"Вниз + A — прыжки на трости. START — выбор и пауза.","size":131088,"mapper":2,"crc":112825522}].map(game=>Object.freeze(game)));
+  const games=Object.freeze([{"id":"mario","title":"Марио","subtitle":"Super Mario Bros.","cover":"smooth-title-mario.png","a":"Прыжок","b":"Бег / огонь","hint":"START — начать игру и поставить на паузу."},{"id":"mermaid","title":"Русалочка","subtitle":"The Little Mermaid","cover":"smooth-title-mermaid.png","a":"Пузырь / прыжок","b":"Плыть быстрее","hint":"Стрелки — плыть. Вверх + A — выпрыгнуть на уступ.","size":131088,"mapper":2,"crc":149657563},{"id":"kirby","title":"Кирби","subtitle":"Kirby’s Adventure","cover":"smooth-title-kirby.png","a":"Прыжок / полёт","b":"Вдох / умение","hint":"Вверх — дверь. Вниз — проглотить. SELECT — сбросить умение.","size":786448,"mapper":4,"crc":2667403095},{"id":"chipdale","title":"Чип и Дейл","subtitle":"Rescue Rangers","cover":"smooth-title-chipdale.png","a":"Прыжок","b":"Взять / бросить","hint":"В оригинальном меню выбери одного игрока: 1 PLAYER.","size":262160,"mapper":1,"crc":299531845},{"id":"ducktales","title":"Утиные истории","subtitle":"DuckTales","cover":"smooth-title-ducktales.png","a":"Прыжок","b":"Трость","hint":"Вниз + A — прыжки на трости. START — выбор и пауза.","size":131088,"mapper":2,"crc":112825522},{"id":"bubblebobble","title":"Баббл Боббл","subtitle":"Bubble Bobble","cover":"smooth-title-bubblebobble.png","a":"Прыжок","b":"Пузыри","hint":"Лови врагов в пузыри и лопай их. START — пауза.","size":163856,"mapper":1,"crc":3551075137},{"id":"lolo","title":"Приключения Лоло","subtitle":"Adventures of Lolo","cover":"smooth-title-lolo.png","a":"Выстрел / сила","b":"Не используется","hint":"Собери сердечки и сокровище. Ⅱ — пауза. SELECT — начать комнату заново, потеряв жизнь.","size":65552,"mapper":1,"crc":3653553143,"emulatorPause":true}].map(game=>Object.freeze(game)));
   const gameRoms=new Map();
   function cartridgeCrc(bytes) {
     let crc=-1;
@@ -712,6 +712,7 @@
   }
   function nativeGamePaused(id,nes) {
     const m=nes.cpu.mem;
+    if(id==='bubblebobble')return (m[0x16]&2)===0&&m[0xf]===0x11;
     if(id==='chipdale')return m[0x98]===1;
     if(id==='ducktales')return m[0xe6]===1;
     if(id==='mermaid'){
@@ -745,13 +746,13 @@
       let runtime;
       const translatedRender=id==='kirby'?buffer=>render(buffer,runtime?kirbyCaption(runtime.nes):null):render;
       runtime=makeSession(engine,gameRom,translatedRender,recordSample,false);
-      if(id==='kirby')fixKirbySpriteTiles(runtime.nes);
+      if(['kirby','bubblebobble','lolo'].includes(id))fixKirbySpriteTiles(runtime.nes);
       return {
         step(buttons){sampleCount=0;runtime.step(buttons);playEffectSamples();},
         isPaused(){return nativeGamePaused(id,runtime.nes);},
         releaseInput(){runtime.release();},
         snapshot(){runtime.release();return runtime.nes.toJSON();},
-        restore(state){runtime.restore(state,0);if(id==='kirby')fixKirbySpriteTiles(runtime.nes);runtime.release();},
+        restore(state){runtime.restore(state,0);if(['kirby','bubblebobble','lolo'].includes(id))fixKirbySpriteTiles(runtime.nes);runtime.release();},
         silence:stopEffectsPlayback,
       };
     },

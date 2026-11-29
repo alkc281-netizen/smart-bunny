@@ -15,7 +15,7 @@
   let quotaPaused=false,frozenRemaining=0,timerRevision=0,leaseOperations=Promise.resolve();
   let runtime=null,lease=null,deadline=0,verifiedUntil=0;
   let playing=false,loading=false,frameRequest=0,lastFrame=null,heartbeatFlight=null,heartbeatVersion=-1;
-  let canvas,status,pauseButton,startButton,clock,frameRender;
+  let canvas,status,pauseButton,startButton,clock,frameRender,emulatorPauseButton;
   let pendingPress=0,audioPrimed=false;
   const tapFrames=new Map(),touchPanels=new WeakSet();
   const nativeTouch='ontouchstart' in window;
@@ -97,6 +97,7 @@
     if(frameRequest)cancelAnimationFrame(frameRequest);
     frameRequest=0;lastFrame=null;runtime?.silence();stopMusic();
     if(pauseButton){pauseButton.textContent='START';pauseButton.setAttribute('aria-label','Продолжить игру');pauseButton.setAttribute('aria-pressed','true');}
+    if(emulatorPauseButton){emulatorPauseButton.textContent='▶';emulatorPauseButton.setAttribute('aria-label','Продолжить игру');emulatorPauseButton.setAttribute('aria-pressed','true');}
     report(text);
   }
 
@@ -318,7 +319,7 @@
     if(!screenOpen||!lease)return;
     timerRevision++;lease=null;
     saveState();pause('Время закончилось. Пополни запас тренировкой или смешанной миссией.');
-    lease=null;pauseButton.disabled=true;startButton.hidden=false;startButton.disabled=false;
+    lease=null;pauseButton.disabled=true;if(emulatorPauseButton)emulatorPauseButton.disabled=true;startButton.hidden=false;startButton.disabled=false;
     startButton.textContent='🎮 Следующий заработанный запуск';
     clock.textContent='Время закончилось';
     refreshAccess().then(result=>{
@@ -337,6 +338,7 @@
     const timerOk=await syncQuotaTimer(runtime.isPaused());
     if(!timerOk||current!==generation||!screenOpen)return false;
     playing=true;lastFrame=null;clearInput();report('');
+    if(emulatorPauseButton){emulatorPauseButton.textContent='Ⅱ';emulatorPauseButton.setAttribute('aria-label','Пауза — игра и заработанное время');emulatorPauseButton.setAttribute('aria-pressed','false');}
     if(!frameRequest)frameRequest=requestAnimationFrame(tick);
     return true;
   }
@@ -378,7 +380,8 @@
       const timerOk=await syncQuotaTimer(runtime.isPaused());
       if(!timerOk||current!==generation||!screenOpen)return;
       playing=true;lastFrame=null;report('');
-      pauseButton.textContent='START';pauseButton.setAttribute('aria-label','START — начать игру или пауза NES');pauseButton.setAttribute('aria-pressed','false');
+      if(emulatorPauseButton){emulatorPauseButton.disabled=false;emulatorPauseButton.textContent='Ⅱ';emulatorPauseButton.setAttribute('aria-label','Пауза — игра и заработанное время');emulatorPauseButton.setAttribute('aria-pressed','false');}
+      pauseButton.textContent='START';pauseButton.setAttribute('aria-label',currentGame.emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза NES');pauseButton.setAttribute('aria-pressed','false');
       frameRequest=requestAnimationFrame(tick);
       saveState();
     }catch(error){
@@ -447,8 +450,19 @@
     const right=playerElement('div','',layout);right.className='manual-side manual-right';
     const top=playerElement('div','',right);top.className='manual-top';
     pauseButton=playerButton(top,'START',()=>systemButton(16));pauseButton.disabled=true;pauseButton.id='manual-pause';
-    pauseButton.setAttribute('aria-label','START — начать игру или пауза NES');pauseButton.setAttribute('aria-pressed','false');
-    const select=playerButton(top,'SELECT',()=>systemButton(32));select.id='manual-select';select.setAttribute('aria-label','SELECT — выбор в оригинальном меню NES');
+    pauseButton.setAttribute('aria-label',currentGame.emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза NES');pauseButton.setAttribute('aria-pressed','false');
+    emulatorPauseButton=null;
+    if(currentGame.emulatorPause){
+      emulatorPauseButton=playerButton(right,'Ⅱ',async()=>{
+        if(!runtime||!lease||loading)return;
+        if(playing){pause('Пауза. Нажми ▶ для продолжения.');await saveState();}
+        else await resume();
+      });
+      emulatorPauseButton.id='manual-emulator-pause';emulatorPauseButton.disabled=true;
+      emulatorPauseButton.setAttribute('aria-label','Пауза — игра и заработанное время');
+      emulatorPauseButton.setAttribute('aria-pressed','false');
+    }
+    const select=playerButton(top,'SELECT',()=>systemButton(32));select.id='manual-select';select.setAttribute('aria-label',currentGame.id==='lolo'?'SELECT — начать комнату заново, потеряв жизнь':'SELECT — выбор в оригинальном меню NES');
     playerButton(left,'← К играм',openLibrary).id='manual-home';
     startButton=playerButton(left,'Повторить загрузку',()=>loadGame());startButton.id='manual-start';startButton.hidden=true;
     const pad=playerElement('div','',left);pad.className='manual-dpad mario-touch-controls';pad.setAttribute('role','group');pad.setAttribute('aria-label','Движение');
