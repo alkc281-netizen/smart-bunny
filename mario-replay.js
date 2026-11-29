@@ -41,6 +41,44 @@
   }
   const kirbyRussianAbilities=Object.freeze([["ОГОНЬ","Нажимай B, чтобы выдыхать пламя и поджигать врагов перед Кирби."],["ИСКРА","Нажми B: электрический разряд вокруг Кирби поразит приблизившихся врагов."],["БУМЕРАНГ","Нажми B, чтобы бросить острый бумеранг. Он летит вперёд и возвращается к Кирби."],["МЕЧ","Нажимай B, чтобы атаковать мечом. Попробуй ударить и во время прыжка!"],["ОГНЕННЫЙ ШАР","Нажми B: Кирби превратится в огненный шар и стремительно полетит вперёд."],["ЛАЗЕР","Нажми B, чтобы выстрелить лазером. Луч отражается от наклонных поверхностей."],["МИКРОФОН","Нажми B, чтобы оглушить врагов мощным голосом. Способность можно использовать три раза."],["КОЛЕСО","Нажми B, чтобы стать быстрым колесом. Меняй направление стрелками. Нажми B ещё раз, чтобы остановиться."],["МОЛОТ","Нажимай B, чтобы бить молотом. Используй его на земле и в прыжке!"],["ЗОНТИК","Нажми B, чтобы ударить зонтиком. Раскрытый зонтик помогает плавно опускаться после прыжка."],["СОН","Кирби заснул! Немного подожди: он проснётся и снова сможет двигаться."],["ИГЛЫ","Нажми B, чтобы покрыться иглами. Приблизившиеся враги получат укол!"],["ЛЁД","Нажми B, чтобы выдыхать ледяной воздух и замораживать врагов. Ледяные глыбы можно толкать."],["ЗАМОРОЗКА","Нажми B: морозная сила вокруг Кирби заморозит близких врагов."],["СУПЕРПРЫЖОК","Нажми B, чтобы взлететь очень высоко и поразить врагов на пути вверх."],["ЛУЧ","Нажми B, чтобы атаковать врагов перед собой энергетическим лучом."],["КАМЕНЬ","Нажми B, чтобы стать тяжёлым камнем и упасть на врагов. Ещё одно нажатие B вернёт обычный облик."],["МЯЧ","Нажми B, чтобы стать упругим мячом. Отскакивай от земли и старайся прыгнуть повыше!"],["СМЕРЧ","Нажми B, чтобы превратиться в смерч. Двигайся к врагам и поднимайся в воздух!"],["ВЗРЫВ","Нажми B, чтобы устроить мощный взрыв и поразить врагов на экране. Эта сила используется один раз."],["СВЕТ","Нажми B, чтобы осветить тёмную комнату. Осмотрись: там может скрываться что-нибудь полезное!"],["БРОСОК НАЗАД","Кирби освоил борцовский приём — бросок назад. Захвати противника и продемонстрируй свою силу!"],["БРОСОК","Захвати врага и брось его, словно звезду! Используй одного противника, чтобы победить остальных."],["ЛЕТАЮЩАЯ ТАРЕЛКА","Удерживай B для зарядки, затем отпусти. У этой способности четыре разных способа атаки!"],["ЗВЁЗДНЫЙ ЖЕЗЛ","Последний рывок! Стреляй звёздами, чтобы победить последнего врага!"]].map(entry=>Object.freeze(entry)));
   const kirbyRussianNormal=Object.freeze(["ОБЫЧНЫЙ","Нажми ↓, когда у Кирби во рту враг, чтобы скопировать его особую способность!"]);
+  const kirbyRussianTutorial=Object.freeze(Object.fromEntries([["Here is the famous", "Это Кирби — знаменитый герой Страны мечты!"], ["Right or Left makes", "← и → — ходьба. Двойное нажатие в сторону — бег!"], ["Press the A Button,", "Нажми A, чтобы Кирби подпрыгнул."], ["Slide by pressing", "Удерживай ↓ и нажми A, чтобы выполнить подкат."], ["Press Up and Kirby", "Нажми ↑: Кирби надуется и сможет лететь над препятствиями."], ["The B Button makes", "Удерживай B, чтобы втягивать врагов."], ["Press Down to eat", "Нажми ↓, чтобы проглотить втянутого врага."], ["Kirby can then take", "Кирби может скопировать особую способность врага!"], ["Hit Select to drop", "Нажми SELECT, чтобы отказаться от способности."], ["When a big enemy is", "Победи большого врага, а затем проглоти его!"], ["Kirby has lots of", "У Кирби много приёмов. Попробуй их все!"], ["That's it! See you", "Вот и всё! До встречи в игровом мире!"]]));
+  function kirbyTutorialCaption(nes) {
+    const m=nes.cpu.mem,ppu=nes.ppu;
+    // The native how-to-play demonstration uses room $0138 and a wide lower
+    // message frame. Normal gameplay can retain these off-screen nametable tiles.
+    if(m[0x55e]!==0x38||m[0x55f]!==1||m[0x37]!==255)return null;
+    const tiles=ppu.nameTable[1].tile;
+    if(tiles[23*32+2]!==0x85||tiles[23*32+30]!==0x8c)return null;
+    let line='';
+    for(let i=24*32+4;i<24*32+30;i++){
+      const c=tiles[i];
+      line+=c>=0x40&&c<=0x59?String.fromCharCode(c+33):c>=0x5a&&c<=0x73?String.fromCharCode(c-25):c===0x74?'!':c===0x75?"'":c===0x76?',':c===0x81?' ':'?';
+    }
+    const text=kirbyRussianTutorial[line.trim()];
+    if(!text)return null;
+    const background=ppu.buffer[190*256+32]&0xffffff;
+    // Skip the native fade/blank frame rather than painting over another scene.
+    if(background===0||background===(ppu.buffer[0]&0xffffff)
+      ||background!==(ppu.buffer[190*256+232]&0xffffff))return null;
+    return {kind:'kirby-tutorial',text,background};
+  }
+  function paintKirbyTutorial(ctx,caption) {
+    const c=caption.background;
+    ctx.save();ctx.scale(2,2);
+    ctx.fillStyle=`rgb(${c&255},${c>>8&255},${c>>16&255})`;
+    ctx.fillRect(24,190,208,32);
+    ctx.fillStyle='#693600';ctx.font='9px system-ui, sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const lines=[];let line='';
+    for(const word of caption.text.split(' ')){
+      const next=line?line+' '+word:word;
+      if(line&&ctx.measureText(next).width>202){lines.push(line);line=word;}else line=next;
+    }
+    if(line)lines.push(line);
+    const gap=lines.length>2?10:14,top=206-(lines.length-1)*gap/2;
+    for(let i=0;i<lines.length;i++)ctx.fillText(lines[i],128,top+i*gap,202);
+    ctx.restore();
+  }
   function kirbyCaption(nes) {
     const m=nes.cpu.mem,free=new Set();let slot=m[0x6034];
     for(let n=0;slot<32&&n<32&&!free.has(slot);n++){free.add(slot);slot=m[0x6320+slot];}
@@ -52,9 +90,10 @@
         return entry?{kind:'kirby-help',ability,title:entry[0],text:entry[1]}:null;
       }
     }
-    return null;
+    return kirbyTutorialCaption(nes);
   }
   function paintNativeTranslation(ctx,caption) {
+    if(caption?.kind==='kirby-tutorial'){paintKirbyTutorial(ctx,caption);return;}
     if(caption?.kind!=='kirby-help')return;
     ctx.save();ctx.scale(2,2);
     // Keep the native border, icons and character illustration in their original positions.
