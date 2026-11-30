@@ -3,7 +3,7 @@ const source=require('node:fs').readFileSync(__dirname+'/verify-mario-worlds.cjs
 const tests=`
 (async()=>{
  const games=window.bunnyReplay.games;assert.equal(games.length,8);assert.equal(new Set(games.map(g=>g.id)).size,8);
- const boots={ducktales2ru:[[180,0],...Array.from({length:4},()=>[[2,16],[240,0]]).flat(),...Array.from({length:10},()=>[[2,128],[180,0]]).flat()],bubblebobble:[[900,0],[2,16],[300,0],[2,16],[1201,0]],lolo:[[180,0],...Array.from({length:6},()=>[[2,16],[300,0]]).flat()],mermaid:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0]],ducktales:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0]],chipdale:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0],...Array.from({length:7},()=>[[2,16],[90,0]]).flat()],kirby:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0],[2,128],[240,0],[120,1],[2,8],[150,0]]};
+ const boots={ducktales2ru:[[180,0],...Array.from({length:4},()=>[[2,16],[240,0]]).flat(),...Array.from({length:10},()=>[[2,128],[180,0]]).flat()],bubblebobble:[[900,0],[2,16],[300,0],[2,16],[1201,0]],lolo:[[180,0],...Array.from({length:6},()=>[[2,16],[300,0]]).flat()],mermaid:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0]],ducktalesru:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0]],chipdale:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0],...Array.from({length:7},()=>[[2,16],[90,0]]).flat()],kirby:[[180,0],[2,16],[180,0],[2,16],[180,0],[2,128],[180,0],[2,128],[240,0],[120,1],[2,8],[150,0]]};
  for(const game of games.filter(g=>g.id!=='mario')){
   const runtime=await window.bunnyReplay.manualGame(game.id,()=>{});assert.ok(runtime);assert.equal(runtime.isPaused(),false,'Power-on is not a pause');
   const step=(n,mask=0)=>{for(let i=0;i<n;i++)runtime.step(mask);};
