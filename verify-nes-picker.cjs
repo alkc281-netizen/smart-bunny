@@ -16,7 +16,7 @@ const tests=`
  await window.bunnyMario.openLibrary();await window.bunnyMario.open('mermaid');await flush();assert.equal(states.get('mermaid').marker,'ariel-stage-2');
  await window.bunnyMario.openLibrary();await window.bunnyMario.open('chipdale');await flush();assert.equal(states.get('chipdale').marker,'chip-zone-b');
  await window.bunnyMario.openLibrary();await window.bunnyMario.open();await flush();assert.equal(h.restored.at(-1),'mario-kept','Original Mario save remains in its original key');
- for(const id of ['bubblebobble','lolo','ducktales','ducktales2ru']){h.c.home();await window.bunnyMario.open(id);await flush();states.get(id).marker=id+'-kept';await window.bunnyMario.openLibrary();await window.bunnyMario.open(id);await flush();assert.equal(states.get(id).marker,id+'-kept');}
+ for(const id of ['bubblebobble','lolo','ducktalesru','ducktales2ru']){h.c.home();await window.bunnyMario.open(id);await flush();states.get(id).marker=id+'-kept';await window.bunnyMario.openLibrary();await window.bunnyMario.open(id);await flush();assert.equal(states.get(id).marker,id+'-kept');}
  h.c.home();const count=h.restored.length;h.c.activePlayer={id:'other'};await window.bunnyMario.open('mermaid');await flush();assert.equal(h.restored.length,count,'Other child starts with a separate save');
  h.c.home();h.c.activePlayer={id:'test'};await window.bunnyMario.open('mermaid');await flush();assert.equal(states.get('mermaid').marker,'ariel-stage-2');
  h.c.home();await window.bunnyMario.open('unknown');await flush();assert.equal(h.startedLevels.at(-1),null,'Unknown id cannot load an arbitrary cartridge');
