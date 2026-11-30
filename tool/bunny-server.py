@@ -486,12 +486,14 @@ def public_origin(value):
 
 
 class DuelRooms:
-    """In-memory, bounded lockstep relay for the home listener."""
+    """In-memory, bounded lockstep relay scoped to one listener."""
     def __init__(self):
         self.lock = Lock()
         self.rooms = {}
 
-    def exchange(self, player, session, data, has_lease):
+    def exchange(self, player, session, data, has_lease, online=False):
+        window = 32 if online else 12
+        buffer = window if online else 4
         action = data.get('action')
         now = time.monotonic()
         with self.lock:
@@ -510,7 +512,7 @@ class DuelRooms:
                 self.rooms[code] = dict(players=[player], sessions=[session], seen=[now, now],
                                         ready=[False, False], streams=[{}, {}], next=[0, 0],
                                         ack=[0, 0], touched=now)
-                return 200, dict(code=code, slot=0)
+                return 200, dict(code=code, slot=0, buffer=buffer)
 
             code = data.get('code')
             if not isinstance(code, str) or not re.fullmatch('[2-9A-HJ-NP-Z]{6}', code):
@@ -528,7 +530,7 @@ class DuelRooms:
                 room['players'].append(player)
                 room['sessions'].append(session)
                 room['seen'][1] = room['touched'] = now
-                return 200, dict(code=code, slot=1)
+                return 200, dict(code=code, slot=1, buffer=buffer)
             if session not in room['sessions']:
                 return 403, dict(error='Ты не участник этой комнаты.')
             slot = room['sessions'].index(session)
@@ -537,7 +539,7 @@ class DuelRooms:
                 return 200, dict(ok=True)
             if action != 'frames' or not has_lease:
                 return 403, dict(error='Игровое время закончилось. Вернись к заданиям.')
-            if all(room['ready']) and now - room['seen'][1-slot] > 3:
+            if all(room['ready']) and now - room['seen'][1-slot] > (6 if online else 3):
                 del self.rooms[code]
                 return 410, dict(error='Соперник отключился. Бой остановлен.')
 
@@ -545,7 +547,7 @@ class DuelRooms:
             if (type(ack) is not int or type(start) is not int or
                     not room['ack'][slot] <= ack <= min(room['next']) or
                     not 0 <= start <= room['next'][slot] or
-                    not isinstance(inputs, list) or len(inputs) > 12 or start+len(inputs) > ack+12 or
+                    not isinstance(inputs, list) or len(inputs) > window or start+len(inputs) > ack+window or
                     any(type(mask) is not int or mask & ~0xfdf for mask in inputs)):
                 return 400, dict(error='Кадры рассинхронизировались. Открой новую комнату.')
             stream = room['streams'][slot]
@@ -562,7 +564,7 @@ class DuelRooms:
                 for index in list(stream):
                     if index < min(room['ack']):
                         del stream[index]
-            last = min(min(room['next']), ack+12)
+            last = min(min(room['next']), ack+window)
             first, second = room['streams']
             frames = [[first[index], second[index]] for index in range(ack, last)]
             return 200, dict(ready=all(room['ready']), frames=frames, accepted=room['next'][slot])
@@ -838,8 +840,6 @@ class BunnyHandler(SimpleHTTPRequestHandler):
         if path == "/api/mario":
             return self.route_mario(db, data)
         if path == '/api/duel':
-            if self.external_origin:
-                return 404, dict(error='Дуэль доступна по домашнему адресу.')
             account = self.account(db)
             if not account:
                 return 401, dict(error='Войди в свой профиль.')
@@ -852,7 +852,7 @@ class BunnyHandler(SimpleHTTPRequestHandler):
                 'WHERE m.player=? AND m.auth=? AND m.id=? AND '
                 '(m.expires IS NULL OR m.expires>? OR p.remaining>0)',
                 (account[0], session, lease, time.time())).fetchone()))
-            return self.duel_rooms.exchange(account[0], session, data, valid)
+            return self.duel_rooms.exchange(account[0], session, data, valid, online=bool(self.external_origin))
         if path == '/api/activity':
             return self.route_activity(db, data)
         if path == '/api/reports':

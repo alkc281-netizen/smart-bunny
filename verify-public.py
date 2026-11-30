@@ -52,6 +52,13 @@ with tempfile.TemporaryDirectory(prefix='bunny-public-') as tmp:
   status,_,headers=request(public,'/api/auth/login',dict(login='child',password='Child-test-123'));assert status==200
   assert 'Secure' in headers['Set-Cookie'] and 'HttpOnly' in headers['Set-Cookie'] and 'SameSite=Strict' in headers['Set-Cookie']
   public_cookie=cookie(headers)
+  assert request(public,'/api/duel')[0]==401
+  assert request(public,'/api/duel',dict(action='create'),public_cookie,headers={'Origin':'https://evil.example'})[0]==403
+  status,room,_=request(public,'/api/duel',dict(action='create'),public_cookie)
+  assert status==200 and room['buffer']==32 and room['slot']==0
+  assert request(public,'/api/duel',dict(action='join',code=room['code']),public_cookie)[0]==409
+  assert request(public,'/api/duel',dict(action='frames',code=room['code'],inputs=[0]),public_cookie)[0]==403
+  assert request(public,'/api/duel',dict(action='leave',code=room['code']),public_cookie)[0]==200
   assert request(public,'/assets/private.wav',cookie=public_cookie)[1]==b'private-test-wav'
   assert 'no-store' in request(public,'/assets/rom.nes',cookie=public_cookie)[2]['Cache-Control']
   assert request(public,'/api/players/parent',cookie=public_cookie)[0]==403

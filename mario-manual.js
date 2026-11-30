@@ -364,18 +364,21 @@
 
   function duelRuntime(core,room,playLease) {
     const inputs=[],frames=[];
+    const capacity=room.buffer??4,online=capacity>4;
     let frame=0,submitted=0,pending=0,ready=false,busy=false,closed=false;
-    let lastFrameAt=performance.now(),issue='',nextRequest=0;
+    let buffering=online,roundTrip=85,lastFrameAt=performance.now(),issue='',nextRequest=0;
+    const paused=()=>!ready||buffering||performance.now()-lastFrameAt>350;
 
     async function exchange() {
       busy=true;
-      const ack=frame;
+      const ack=frame,sent=performance.now();
       try {
         const result=await apiRequest('duel',{
           action:'frames',code:room.code,lease:playLease,ack,start:submitted,
           inputs:inputs.slice(submitted-ack),
-        },{signal:AbortSignal.timeout(1200)});
+        },{signal:AbortSignal.timeout(online?2500:1200)});
         if(closed)return;
+        if(online)roundTrip=.75*roundTrip+.25*(performance.now()-sent);
         ready=result.ready;
         submitted=result.accepted;
         frames.splice(0,frames.length,...result.frames.slice(frame-ack));
@@ -397,25 +400,34 @@
         if(closed)return;
         const now=performance.now();
         pending|=mask;
-        if(inputs.length<4){
+        if(inputs.length<capacity){
           inputs.push(pending);
           pending=0;
         }
         if(!busy&&now>=nextRequest){
-          nextRequest=now+(ready?18:200);
+          nextRequest=now+(ready?18:online?95:200);
           exchange();
         }
-        if(!ready||!frames.length)return;
+        if(!ready)return;
+        if(online){
+          if(!frames.length&&now-lastFrameAt>350)buffering=true;
+          if(buffering){
+            const minimum=Math.min(capacity-4,Math.max(4,Math.ceil((roundTrip+34)/core.frameMs)));
+            if(frames.length<minimum)return;
+            buffering=false;
+          }
+        }
+        if(!frames.length)return;
         const [first,second]=frames.shift();
         core.step(first,second);
         frame++;inputs.shift();
       },
       flush:core.flush,
-      isPaused:()=>!ready||performance.now()-lastFrameAt>350,
+      isPaused:paused,
       status(){
         if(issue)return issue;
         if(!ready)return 'Код '+room.code+' · ждём соперника';
-        if(performance.now()-lastFrameAt>350)return 'Связь прервалась. Бой на паузе.';
+        if(paused())return 'Синхронизация. Бой на паузе.';
         return 'Игрок '+(room.slot+1);
       },
       releaseInput(){pending=0;core.releaseInput();},
@@ -429,8 +441,10 @@
   }
 
   function openDuelLobby(game, panel) {
-    playerElement('h2','Играть вдвоём по Wi‑Fi',panel);
-    playerElement('p','Войдите в разные профили на двух телефонах и откройте домашний адрес игры.',panel).className='hint';
+    playerElement('h2','Играть вдвоём',panel);
+    const online=window.location?.protocol==='https:';
+    const address=online?'этот внешний адрес':'этот домашний адрес';
+    playerElement('p','Откройте '+address+' на обоих телефонах и войдите в разные профили.',panel).className='hint';
     playerElement('p','Игрок 1 открывает START GAME и выбирает Mortal Kombat. На экране выбора бойцов Игрок 2 нажимает START.',panel).className='hint';
     const code=playerElement('input','',panel);
     code.placeholder='Код комнаты';code.maxLength=6;code.autocomplete='off';
