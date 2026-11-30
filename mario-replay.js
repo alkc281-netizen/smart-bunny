@@ -23,6 +23,22 @@
       }
     }
   }
+  // Sharp Bilinear 2x prescale: duplicate native pixels at a fixed integer 2x scale.
+  // The browser performs the final bilinear fit through image-rendering: auto.
+  function sharpBilinearPixels(input, output) {
+    const width = 256;
+    const stride = width * 2;
+    for (let y = 0; y < 240; y++) {
+      let destination = y * 2 * stride;
+      for (let x = 0; x < width; x++, destination += 2) {
+        const color = 0xff000000 | input[y * width + x];
+        output[destination] = color;
+        output[destination + 1] = color;
+        output[destination + stride] = color;
+        output[destination + stride + 1] = color;
+      }
+    }
+  }
   function createRoundedRenderer(target,{deferred=false}={}) {
     target.width=512;target.height=480;
     const ctx=target.getContext('2d'),image=ctx.createImageData(512,480);
@@ -30,7 +46,7 @@
     const pending=deferred?new Uint32Array(256*240):null;
     let dirty=false,pendingCaption=null;
     function draw(buffer,caption){
-      roundNesPixels(buffer,256,240,output,true);
+      sharpBilinearPixels(buffer,output);
       ctx.putImageData(image,0,0);
       paintNativeTranslation(ctx,caption);
     }
