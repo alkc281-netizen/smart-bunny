@@ -721,3 +721,28 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 .nes-game-subtitle{font-weight:400;font-size:.78em;opacity:.8;}
 .nes-game-controls{font-weight:400;font-size:.75em;line-height:1.4;}
 @media(max-width:380px){.nes-library{gap:8px;}.nes-game-card{padding:8px;}}
+
+.manual-layout-sega .manual-view { aspect-ratio: 4 / 3; }
+.manual-layout-sega .manual-view canvas { inset: 0; width: 100%; height: 100%; }
+.manual-layout-sega .manual-action-b { padding-top: 0; }
+.manual-layout-sega .manual-action-pad { gap: 5px; }
+@media (orientation: landscape) {
+  .manual-layout-sega {
+    --key: clamp(36px,calc((100vw - 100dvh * 4 / 3 - 2 * var(--safe)) / 6 - 6px),56px);
+    grid-template-columns: minmax(0,1fr) min(133.333333dvh,calc(100vw - 300px - 2 * var(--safe))) minmax(0,1fr);
+  }
+}
+@media (orientation: portrait) {
+  .manual-layout-sega .manual-view { width: min(100vw,calc((100dvh - 300px) * 4 / 3),82.666667dvh); }
+  .manual-layout-sega #manual-home { top: 44px; }
+  .manual-layout-sega #manual-status { top: 88px; }
+  .manual-layout-sega #manual-start { top: 120px; }
+}
+
+.manual-layout-duel .manual-action-pad {
+  display: grid;
+  grid-template-columns: repeat(3, var(--key));
+  gap: 8px 5px;
+}
+.manual-layout-duel .manual-action:nth-child(n+4) { grid-row: 1; }
+.manual-layout-duel .manual-control-note { font-size: 10px; }
