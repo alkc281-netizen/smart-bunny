@@ -23,14 +23,14 @@
       }
     }
   }
-  function createRoundedRenderer(target,{deferred=false}={}) {
-    target.width=512;target.height=480;
-    const ctx=target.getContext('2d'),image=ctx.createImageData(512,480);
+  function createRoundedRenderer(target,{deferred=false,width=256,height=240}={}) {
+    target.width=width*2;target.height=height*2;
+    const ctx=target.getContext('2d'),image=ctx.createImageData(target.width,target.height);
     const output=new Uint32Array(image.data.buffer);
-    const pending=deferred?new Uint32Array(256*240):null;
+    const pending=deferred?new Uint32Array(width*height):null;
     let dirty=false,pendingCaption=null;
     function draw(buffer,caption){
-      roundNesPixels(buffer,256,240,output,true);
+      roundNesPixels(buffer,width,height,output,true);
       ctx.putImageData(image,0,0);
       paintNativeTranslation(ctx,caption);
     }
@@ -420,14 +420,14 @@
     nextAudioTime=0;
   }
 
-  function playEffectSamples() {
+  function playEffectSamples(sampleRate=44100) {
     if (!sampleCount || !audioCtx || audioCtx.state!=='running') return;
     if (!effectsBus) {
       effectsBus=audioCtx.createGain();
       effectsBus.connect(audioCtx.destination);
       setEffectsVolume(mute ? 0 : fxVolume);
     }
-    const buffer=audioCtx.createBuffer(2,sampleCount,44100);
+    const buffer=audioCtx.createBuffer(2,sampleCount,sampleRate);
     buffer.copyToChannel(leftSamples.subarray(0,sampleCount),0);
     buffer.copyToChannel(rightSamples.subarray(0,sampleCount),1);
     const now=audioCtx.currentTime;
@@ -738,8 +738,111 @@
     return false;
   }
 
+  const genesisGames=Object.freeze([Object.freeze({
+    id:'desert-demolition',platform:'sega',title:'Desert Demolition',
+    subtitle:'Дорожный Бегун и Койот',cover:'title-desert-demolition.png',
+    a:'Трюк',b:'Прыжок',c:'Рывок',hint:'Выбери Дорожного Бегуна или Койота.',
+    size:1048576,crc:0xc287343d,
+  }),Object.freeze({
+    id:'ultimate-mortal-kombat-3',platform:'sega',title:'Ultimate Mortal Kombat 3',
+    subtitle:'Дуэль на двух телефонах',cover:'title-ultimate-mortal-kombat-3.png',
+    a:'Рука ↓',b:'Блок',c:'Нога ↓',x:'Рука ↑',y:'Бег',z:'Нога ↑',
+    hint:'Создай комнату или введи код соперника.',duel:true,
+    size:4194304,crc:0x7290770d,
+  })]);
+  const genesisAssets='./assets/emulation/sega/';
+  let genesisCore;
+
+  async function readGenesisFile(file) {
+    const response=await fetch(genesisAssets+file);
+    if(!response.ok){
+      const error=Error('Не удалось загрузить игру Sega. Проверь соединение и вход.');
+      error.status=response.status;
+      throw error;
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  function loadGenesisCore() {
+    // Load Sega only when it is opened, and retry a failed download on the next launch.
+    return genesisCore??=Promise.all([
+      import(genesisAssets+'host/index.js'),
+      import(genesisAssets+'genesis_plus_gx_libretro.js'),
+      readGenesisFile('genesis_plus_gx_libretro.wasm'),
+    ]).catch(error=>{genesisCore=null;throw error;});
+  }
+
+  async function manualGenesis(id,canvas) {
+    const game=genesisGames.find(item=>item.id===id);
+    if(!game)throw Error('Игра Sega не найдена.');
+    const [[{LibretroHost,decodePixelsInto},{default:factory},wasmBinary],bytes]=
+      await Promise.all([loadGenesisCore(),readGenesisFile(game.id+'.md')]);
+    if(bytes.length!==game.size||cartridgeCrc(bytes)!==game.crc)
+      throw Error('Игровой файл Sega повреждён. Сообщи родителю.');
+
+    const host=new LibretroHost({io:false});
+    try {
+      await host.loadCore({factory,wasmBinary});
+      await host.loadMedia({platform:'genesis',bytes,name:game.id+'.md'});
+      if(game.duel){
+        const sixButtonPad=0x201; // libretro RETRO_DEVICE_MDPAD_6B
+        host.mod._retro_set_controller_port_device(0,sixButtonPad);
+        host.mod._retro_set_controller_port_device(1,sixButtonPad);
+      }
+    }catch(error){host.dispose();throw error;}
+
+    const {coreFps,audioSampleRate}=host.getStatus();
+    let pixels,packed,draw,width=0,height=0;
+    function port(mask){
+      // RetroPad Y/B/A are Genesis A/B/C; L/X/R are Genesis X/Y/Z.
+      return {
+        right:Boolean(mask&1),left:Boolean(mask&2),down:Boolean(mask&4),up:Boolean(mask&8),
+        start:Boolean(mask&16),y:Boolean(mask&128),b:Boolean(mask&64),a:Boolean(mask&256),
+        l:Boolean(mask&512),x:Boolean(mask&1024),r:Boolean(mask&2048),
+      };
+    }
+    const releaseInput=()=>host.setInput({ports:[{},{}]});
+    const silence=()=>{sampleCount=0;host.state.audioRing.length=0;stopEffectsPlayback();};
+    return {
+      frameMs:1000/coreFps,
+      step(first,second=0){
+        host.setInput({ports:[port(first),port(second)]});
+        host.stepFrames(1);
+      },
+      flush(){
+        const frame=host.getFramebuffer();
+        if(frame.width!==width||frame.height!==height){
+          ({width,height}=frame);
+          pixels=new Uint8Array(width*height*4);
+          packed=new Uint32Array(pixels.buffer);
+          draw=createRoundedRenderer(canvas,{width,height});
+        }
+        decodePixelsInto(pixels,width,height,frame.pixels,frame.pitch,frame.format);
+        draw(packed);
+        sampleCount=0;
+        for(const chunk of host.state.audioRing)
+          for(let i=0;i<chunk.length;i+=2)recordSample(chunk[i]/32768,chunk[i+1]/32768);
+        host.state.audioRing.length=0;
+        playEffectSamples(audioSampleRate);
+      },
+      // Desert Demolition's native START pause flag in Genesis work RAM.
+      isPaused:()=>!game.duel&&host.readMemory('system_ram',0x6f6e,1)[0]===1,
+      releaseInput,
+      snapshot(){releaseInput();return {version:1,bytes:host.serializeState()};},
+      restore(state){
+        if(state?.version!==1||!(state.bytes instanceof Uint8Array))throw Error('Неподходящее сохранение Sega.');
+        host.unserializeState(state.bytes);
+        releaseInput();
+      },
+      silence,
+      dispose(){host.dispose();},
+    };
+  }
+
   window.bunnyReplay={
     createRenderer:createRoundedRenderer,
+    genesisGames,
+    manualGenesis,
     games,
     async manualGame(id,render) {
       if(id==='mario')return this.manual(null,render);

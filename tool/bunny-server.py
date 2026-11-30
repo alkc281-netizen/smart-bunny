@@ -18,6 +18,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID, uuid4
 
@@ -484,7 +485,92 @@ def public_origin(value):
     return 'https://' + parsed.hostname.lower()
 
 
+class DuelRooms:
+    """In-memory, bounded lockstep relay for the home listener."""
+    def __init__(self):
+        self.lock = Lock()
+        self.rooms = {}
+
+    def exchange(self, player, session, data, has_lease):
+        action = data.get('action')
+        now = time.monotonic()
+        with self.lock:
+            for code, room in list(self.rooms.items()):
+                if now - room['touched'] > 120:
+                    del self.rooms[code]
+
+            if action == 'create':
+                if any(player in room['players'] for room in self.rooms.values()):
+                    return 409, dict(error='Сначала выйди из предыдущей комнаты.')
+                if len(self.rooms) >= 12:
+                    return 429, dict(error='Слишком много комнат. Попробуй позже.')
+                code = ''.join(secrets.choice('23456789ABCDEFGHJKLMNPQRSTUVWXYZ') for _ in range(6))
+                while code in self.rooms:
+                    code = ''.join(secrets.choice('23456789ABCDEFGHJKLMNPQRSTUVWXYZ') for _ in range(6))
+                self.rooms[code] = dict(players=[player], sessions=[session], seen=[now, now],
+                                        ready=[False, False], streams=[{}, {}], next=[0, 0],
+                                        ack=[0, 0], touched=now)
+                return 200, dict(code=code, slot=0)
+
+            code = data.get('code')
+            if not isinstance(code, str) or not re.fullmatch('[2-9A-HJ-NP-Z]{6}', code):
+                return 400, dict(error='Введи шестизначный код комнаты.')
+            room = self.rooms.get(code)
+            if not room:
+                if action == 'leave':
+                    return 200, dict(ok=True)
+                return 404, dict(error='Комната закрыта или код неверный.')
+            if action == 'join':
+                if len(room['players']) != 1 or player in room['players']:
+                    return 409, dict(error='Нужен свободный соперник с другим профилем.')
+                if any(player in other['players'] for other in self.rooms.values()):
+                    return 409, dict(error='Сначала выйди из предыдущей комнаты.')
+                room['players'].append(player)
+                room['sessions'].append(session)
+                room['seen'][1] = room['touched'] = now
+                return 200, dict(code=code, slot=1)
+            if session not in room['sessions']:
+                return 403, dict(error='Ты не участник этой комнаты.')
+            slot = room['sessions'].index(session)
+            if action == 'leave':
+                del self.rooms[code]
+                return 200, dict(ok=True)
+            if action != 'frames' or not has_lease:
+                return 403, dict(error='Игровое время закончилось. Вернись к заданиям.')
+            if all(room['ready']) and now - room['seen'][1-slot] > 3:
+                del self.rooms[code]
+                return 410, dict(error='Соперник отключился. Бой остановлен.')
+
+            ack, start, inputs = (data.get(key) for key in ('ack', 'start', 'inputs'))
+            if (type(ack) is not int or type(start) is not int or
+                    not room['ack'][slot] <= ack <= min(room['next']) or
+                    not 0 <= start <= room['next'][slot] or
+                    not isinstance(inputs, list) or len(inputs) > 12 or start+len(inputs) > ack+12 or
+                    any(type(mask) is not int or mask & ~0xfdf for mask in inputs)):
+                return 400, dict(error='Кадры рассинхронизировались. Открой новую комнату.')
+            stream = room['streams'][slot]
+            for index, mask in enumerate(inputs, start):
+                if index in stream and stream[index] != mask:
+                    return 409, dict(error='Кадры рассинхронизировались. Открой новую комнату.')
+                if index >= room['next'][slot]:
+                    stream[index] = mask
+                    room['next'][slot] = index+1
+            room['ack'][slot] = ack
+            room['ready'][slot] = True
+            room['seen'][slot] = room['touched'] = now
+            for stream in room['streams']:
+                for index in list(stream):
+                    if index < min(room['ack']):
+                        del stream[index]
+            last = min(min(room['next']), ack+12)
+            first, second = room['streams']
+            frames = [[first[index], second[index]] for index in range(ack, last)]
+            return 200, dict(ready=all(room['ready']), frames=frames, accepted=room['next'][slot])
+
+
 class BunnyHandler(SimpleHTTPRequestHandler):
+    duel_rooms = DuelRooms()
+
     def __init__(self, *args, database, allowed_hosts, directory, external_origin=None, **kwargs):
         self.database = database
         self.allowed_hosts = allowed_hosts
@@ -540,7 +626,7 @@ class BunnyHandler(SimpleHTTPRequestHandler):
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'same-origin')
             self.send_header('X-Frame-Options', 'DENY')
-            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         super().end_headers()
 
     def valid_origin(self):
@@ -585,9 +671,10 @@ class BunnyHandler(SimpleHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise ValueError("Неверный формат запроса.")
             with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
-                if data is not None:
+                path = urlsplit(self.path).path
+                if data is not None and path != '/api/duel':
                     db.execute("BEGIN IMMEDIATE")
-                status, result = self.route(db, urlsplit(self.path).path, data)
+                status, result = self.route(db, path, data)
             self.respond(status, result)
         except (ValueError, UnicodeError) as error:
             self.respond(400, {"error": str(error)})
@@ -750,6 +837,22 @@ class BunnyHandler(SimpleHTTPRequestHandler):
             return self.route_auth(db, path, data)
         if path == "/api/mario":
             return self.route_mario(db, data)
+        if path == '/api/duel':
+            if self.external_origin:
+                return 404, dict(error='Дуэль доступна по домашнему адресу.')
+            account = self.account(db)
+            if not account:
+                return 401, dict(error='Войди в свой профиль.')
+            if data is None:
+                return 200, dict(available=True)
+            session = token_digest(self.session_token())
+            lease = data.get('lease')
+            valid = (isinstance(lease, str) and bool(db.execute(
+                'SELECT 1 FROM mario_sessions m LEFT JOIN mario_pauses p ON p.player=m.player AND p.session=m.id '
+                'WHERE m.player=? AND m.auth=? AND m.id=? AND '
+                '(m.expires IS NULL OR m.expires>? OR p.remaining>0)',
+                (account[0], session, lease, time.time())).fetchone()))
+            return self.duel_rooms.exchange(account[0], session, data, valid)
         if path == '/api/activity':
             return self.route_activity(db, data)
         if path == '/api/reports':
