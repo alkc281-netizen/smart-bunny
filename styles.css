@@ -728,9 +728,24 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 .manual-layout-sega .manual-action-pad { gap: 5px; }
 @media (orientation: landscape) {
   .manual-layout-sega {
-    --key: clamp(36px,calc((100vw - 100dvh * 4 / 3 - 2 * var(--safe)) / 6 - 6px),56px);
-    grid-template-columns: minmax(0,1fr) min(133.333333dvh,calc(100vw - 300px - 2 * var(--safe))) minmax(0,1fr);
+    --available-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+    --available-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    --game-width: min(calc(var(--available-height) * 4 / 3), calc(var(--available-width) - 248px));
+    --key: clamp(36px, calc((var(--available-width) - var(--game-width)) / 6 - 5px), 56px);
+    grid-template-columns: minmax(0,1fr) var(--game-width) minmax(0,1fr);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
+  .manual-layout-sega .manual-view {
+    margin-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  .manual-layout-sega .manual-side { margin-inline: 0; }
+  .manual-layout-sega #manual-clock { font-size: clamp(12px, calc(var(--key) / 3), 14px); }
+  .manual-layout-sega .manual-action-pad {
+    display: grid;
+    grid-template-columns: repeat(3,var(--key));
+  }
+  .manual-layout-sega .manual-action { min-width: 0; }
+  .manual-layout-sega .manual-control-note { font-size: clamp(10px, calc(var(--key) / 4), 12px); }
 }
 @media (orientation: portrait) {
   .manual-layout-sega .manual-view { width: min(100vw,calc((100dvh - 300px) * 4 / 3),82.666667dvh); }
