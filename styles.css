@@ -96,7 +96,10 @@ h1{font-size:26px}
   font-size: 20px;
 }
 .tv-player-choices span { font-size: 36px; line-height: 1.15; }
-#player-panel button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+#player-panel button:focus-visible, .tv-menu-navigation:not(.manual-playing) button:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
 .player-choices button[aria-pressed=true], .album-tray button[aria-pressed=true] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
