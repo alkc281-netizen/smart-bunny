@@ -111,6 +111,8 @@
 
   function leave() {
     if(!screenOpen)return;
+    const expiry=$('manual-expiry');
+    if(expiry){expiry.close();expiry.remove();}
     saveState();pause();screenOpen=false;generation++;
     if(gamepadFrame)cancelAnimationFrame(gamepadFrame);
     gamepadFrame=0;gamepadIndex=null;gamepadSystemMask=0;
@@ -378,17 +380,43 @@
 
   function expire() {
     if(!screenOpen||!lease)return;
+    const expiredGeneration=generation;
     timerRevision++;lease=null;
     saveState();pause('Время закончилось. Пополни запас тренировкой или смешанной миссией.');
-    lease=null;pauseButton.disabled=true;if(emulatorPauseButton)emulatorPauseButton.disabled=true;startButton.hidden=false;startButton.disabled=false;
+    pauseButton.disabled=true;if(emulatorPauseButton)emulatorPauseButton.disabled=true;
+    startButton.hidden=Boolean(tvPlayers);startButton.disabled=false;
     startButton.textContent='🎮 Следующий заработанный запуск';
     clock.textContent='Время закончилось';
+    const tvContinue=tvPlayers?showTvTimeLimit():null;
     refreshAccess().then(result=>{
-      if(!screenOpen||lease)return;
+      if(!screenOpen||lease||expiredGeneration!==generation)return;
       const more=canPlay(result);
+      if(tvContinue){tvContinue.hidden=!more;return;}
       startButton.textContent=more?'▶ Использовать заработанное время':'← К заданиям';
       startButton.onclick=more?()=>loadGame():home;
     });
+  }
+
+  function showTvTimeLimit() {
+    const dialog=playerElement('dialog','',$('player-panel'));
+    dialog.id='manual-expiry';
+    dialog.setAttribute('aria-labelledby','manual-expiry-title');
+    playerElement('h2','Время игры закончилось',dialog).id='manual-expiry-title';
+    playerElement('p','Выполни задания, чтобы заработать ещё минуты.',dialog);
+    const actions=playerElement('div','',dialog);
+    actions.className='player-choices';
+    const resume=playerButton(actions,'Продолжить игру',()=>{
+      dialog.close();
+      dialog.remove();
+      loadGame();
+    });
+    resume.hidden=true;
+    const back=playerButton(actions,'К заданиям',home);
+    back.dataset.tvBack='';
+    back.autofocus=true;
+    dialog.oncancel=event=>{event.preventDefault();home();};
+    dialog.showModal();
+    return resume;
   }
 
   async function resume() {
@@ -682,7 +710,7 @@
   }
 
   document.addEventListener('keydown',event=>{
-    if(!screenOpen||['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName))return;
+    if(!screenOpen||$('manual-expiry')?.open||['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName))return;
     if(['Escape','KeyP','Enter','ShiftLeft','ShiftRight'].includes(event.code)){
       event.preventDefault();if(!event.repeat&&!(currentGame.platform==='sega'&&event.code.startsWith('Shift')))systemButton(event.code.startsWith('Shift')?32:16);return;
     }
