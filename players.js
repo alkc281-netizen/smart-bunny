@@ -2923,6 +2923,7 @@ dailyMissionButton.hidden = true;
 const playerAvatars = ['🌸', '⭐', '🐰', '🦊'];
 let activePlayer = null;
 let playerList = [];
+let tvPlayers = null;
 let albumDrag = null;
 let albumUndo = [];
 let albumCamera = null;
@@ -3129,6 +3130,7 @@ function playerScreen(title, hint, screen) {
   message('');
   const panel = $('player-panel');
   panel.className='';
+  panel.onkeydown = null;
   panel.replaceChildren();
   startMusic();
   return panel;
@@ -3215,6 +3217,7 @@ async function loadPlayerSession() {
   const status = await apiRequest('auth/status');
   authConfigured = status.configured;
   parentSession = status.parent;
+  tvPlayers = status.tvPlayers ?? null;
   playerList = await playerRequest('');
   playerApiReady = true;
   chooseActivePlayer(status.player);
@@ -3224,8 +3227,72 @@ async function loadPlayerSession() {
   }
 }
 
-function openPlayerPicker() {
+function openTvPlayerPicker() {
+  const panel = playerScreen('Кто играет?', '', 'player-select');
+  const version = playerScreenVersion;
+  const choices = playerElement('div', '', panel);
+  choices.className = 'player-choices tv-player-choices';
+  let selecting = false;
+  const buttons = tvPlayers.map(player => {
+    const button = playerButton(choices, '', async () => {
+      if (selecting) return;
+      if (writingPlayer) { message('Подожди завершения сохранения.'); return; }
+      selecting = true;
+      try {
+        await apiRequest('auth/tv', {player: player.id});
+        if (version === playerScreenVersion) await loadPlayerSession();
+      } catch (error) {
+        if (version === playerScreenVersion) message(error.message);
+      } finally { selecting = false; }
+    });
+    playerElement('span', player.avatar, button).setAttribute('aria-hidden', 'true');
+    playerElement('strong', player.name, button);
+    return button;
+  });
+  if (!buttons.length) playerElement('p', 'Детские профили появятся после настройки в родительском кабинете.', panel);
+  const actions = playerElement('div', '', panel);
+  actions.className = 'player-choices';
+  buttons.push(playerButton(actions, 'Вход с паролем', () => { if (!selecting) openPlayerPicker(true); }));
+  if (activePlayer) buttons.push(playerButton(actions, 'Назад к игре', () => { if (!selecting) home(); }));
+  buttons[0].focus();
+
+  function move(direction) {
+    const current = buttons.indexOf(document.activeElement);
+    buttons[(current + direction + buttons.length) % buttons.length].focus();
+  }
+  panel.onkeydown = event => {
+    const direction = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    move(direction);
+  };
+  if (typeof navigator.getGamepads !== 'function') return;
+  let previousDirection = 0;
+  let previousConfirm = true;
+  function pollGamepad() {
+    if (version !== playerScreenVersion) return;
+    requestAnimationFrame(pollGamepad);
+    if (document.hidden || !document.hasFocus()) return;
+    let pads;
+    try { pads = navigator.getGamepads(); } catch { return; }
+    const pad = Array.from(pads).find(item => item?.mapping === 'standard');
+    if (!pad) return;
+    const pressed = index => pad.buttons[index]?.pressed;
+    let direction = 0;
+    if (pressed(14) || pressed(12) || pad.axes[0] < -.55 || pad.axes[1] < -.55) direction = -1;
+    if (pressed(15) || pressed(13) || pad.axes[0] > .55 || pad.axes[1] > .55) direction = 1;
+    const confirm = Boolean(pressed(0));
+    if (direction && direction !== previousDirection) move(direction);
+    if (confirm && !previousConfirm && buttons.includes(document.activeElement)) document.activeElement.click();
+    previousDirection = direction;
+    previousConfirm = confirm;
+  }
+  requestAnimationFrame(pollGamepad);
+}
+
+function openPlayerPicker(passwordOnly = false) {
   if (!authConfigured) { openParentSetup(); return; }
+  if (tvPlayers && !passwordOnly) { openTvPlayerPicker(); return; }
   const panel = playerScreen('Вход в игру', 'Выбери аватар или введи свой логин', 'player-select');
   const version = playerScreenVersion;
   const choices = playerElement('div', '', panel);
@@ -3257,6 +3324,7 @@ function openPlayerPicker() {
       if (version === playerScreenVersion) message(error.message);
     } finally { submit.disabled = false; }
   };
+  if (tvPlayers) playerButton(panel, 'К выбору игрока', () => openPlayerPicker());
   if (activePlayer) playerButton(panel, 'Назад к игре', home);
   playerElement('p', 'Если забыл пароль, попроси родителя восстановить доступ.', panel).className = 'hint';
 }

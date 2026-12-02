@@ -1,5 +1,5 @@
 """Test HTTPS proxy mode against the same SQLite database as the LAN listener."""
-import importlib.util,json,sqlite3,tempfile,threading,urllib.request,urllib.error
+import importlib.util,json,secrets,sqlite3,tempfile,threading,urllib.request,urllib.error
 from pathlib import Path
 from functools import partial
 from uuid import uuid4
@@ -40,6 +40,30 @@ with tempfile.TemporaryDirectory(prefix='bunny-public-') as tmp:
   status,_,headers=request(lan,'/api/auth/setup',dict(code=code,player='parent',login='parent',password='Parent-test-123'));assert status==200
   lan_cookie=cookie(headers)
   assert request(lan,'/api/auth/accounts',dict(player='child',login='child',password='Child-test-123'),lan_cookie)[0]==200
+  # Only the provisioned browser may choose a child on the configured HTTPS host.
+  token=secrets.token_urlsafe(32)
+  tv_cookie='bunny_tv='+token
+  child=dict(player='child')
+  assert request(public,'/api/auth/tv',child,tv_cookie)[0]==403
+  with sqlite3.connect(database) as db:
+   db.execute("INSERT INTO auth_settings VALUES ('tv_device',?)",(b.token_digest(token),))
+  assert 'tvPlayers' not in request(public,'/api/auth/status')[1]
+  assert 'tvPlayers' not in request(lan,'/api/auth/status',cookie=tv_cookie)[1]
+  assert request(lan,'/api/auth/tv',child,tv_cookie)[0]==403
+  assert request(public,'/api/auth/tv',child,'bunny_tv='+secrets.token_urlsafe(32))[0]==403
+  assert request(public,'/api/auth/tv',child,tv_cookie,headers={'Origin':'https://evil.example'})[0]==403
+  assert request(public,'/api/auth/tv',dict(player='parent'),tv_cookie)[0]==404
+  assert request(public,'/api/auth/status',cookie=tv_cookie)[1]['tvPlayers']==[dict(id='child',name='Child',avatar='🐰')]
+  selected,_,headers=request(public,'/api/auth/tv',child,tv_cookie)
+  assert selected==200 and 'Secure' in headers['Set-Cookie']
+  tv_session=tv_cookie+'; '+cookie(headers)
+  selected_player=request(public,'/api/auth/status',cookie=tv_session)[1]
+  assert selected_player['player']['id']=='child' and not selected_player['parent']
+  assert request(public,'/api/auth/logout',{},tv_session)[0]==200
+  assert request(public,'/api/auth/status',cookie=tv_session)[1]['player'] is None
+  with sqlite3.connect(database) as db:
+   db.execute("DELETE FROM auth_settings WHERE key='tv_device'")
+  assert request(public,'/api/auth/tv',child,tv_cookie)[0]==403
   assert request(public,'/api/players')[1]==[]
   assert request(public,'/')[0]==200 and request(public,'/app.js')[0]==200
   for method in ['GET','HEAD']:

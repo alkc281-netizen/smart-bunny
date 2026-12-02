@@ -683,12 +683,24 @@ class BunnyHandler(SimpleHTTPRequestHandler):
         except sqlite3.Error:
             self.respond(503, {"error": "Прогресс временно недоступен. Попробуйте ещё раз."})
 
-    def session_token(self):
+    def cookie_value(self, name):
         try:
             cookies = SimpleCookie(self.headers.get("Cookie", ""))
-            return cookies["bunny_session"].value if "bunny_session" in cookies else ""
+            return cookies[name].value if name in cookies else ""
         except CookieError:
             return ""
+
+    def session_token(self):
+        return self.cookie_value("bunny_session")
+
+    def trusted_tv(self, db):
+        if not self.external_origin:
+            return False
+        token = self.cookie_value("bunny_tv")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            return False
+        row = db.execute("SELECT value FROM auth_settings WHERE key='tv_device'").fetchone()
+        return bool(row and hmac.compare_digest(row[0], token_digest(token)))
 
     def account(self, db):
         token = self.session_token()
@@ -714,8 +726,14 @@ class BunnyHandler(SimpleHTTPRequestHandler):
         if account:
             name, avatar, saved = db.execute("SELECT name,avatar,progress FROM players WHERE id=?", (account[0],)).fetchone()
             profile = player_view(account[0], name, avatar, reward_defaults(json.loads(saved)), self.character_rewards, self.catalog_rewards)
-        return dict(configured=bool(db.execute("SELECT 1 FROM accounts WHERE parent=1").fetchone()),
-                    player=profile, parent=bool(account and account[2]), login=account[1] if account else None)
+        status = dict(configured=bool(db.execute("SELECT 1 FROM accounts WHERE parent=1").fetchone()),
+                      player=profile, parent=bool(account and account[2]), login=account[1] if account else None)
+        if self.trusted_tv(db):
+            status["tvPlayers"] = [dict(id=player, name=name, avatar=avatar)
+                                   for player, name, avatar in db.execute(
+                "SELECT p.id,p.name,p.avatar FROM accounts a JOIN players p ON p.id=a.player "
+                "WHERE a.parent=0 ORDER BY p.rowid")]
+        return status
 
     def auth_scope(self, action, login=""):
         address = self.client_address[0]
@@ -787,6 +805,17 @@ class BunnyHandler(SimpleHTTPRequestHandler):
             return 200, self.auth_status(db)
         if data is None:
             return 405, {"error": "Используйте форму входа."}
+        if path == "/api/auth/tv":
+            if not self.trusted_tv(db):
+                return 403, {"error": "Быстрый вход доступен на настроенном телевизоре."}
+            player = data.get("player")
+            if not isinstance(player, str) or not db.execute(
+                "SELECT 1 FROM accounts a JOIN players p ON p.id=a.player WHERE a.player=? AND a.parent=0",
+                (player,),
+            ).fetchone():
+                return 404, {"error": "Этот профиль недоступен для быстрого входа."}
+            self.sign_in(db, player, remember=False)
+            return 200, {"ok": True}
         if path == "/api/auth/logout":
             db.execute("DELETE FROM sessions WHERE token=?", (token_digest(self.session_token()),))
             self.auth_cookie = "bunny_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
