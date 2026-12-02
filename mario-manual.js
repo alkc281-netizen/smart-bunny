@@ -18,6 +18,12 @@
   let playing=false,loading=false,frameRequest=0,lastFrame=null,heartbeatFlight=null,heartbeatVersion=-1;
   let canvas,status,pauseButton,startButton,clock,frameRender,emulatorPauseButton;
   let pendingPress=0,audioPrimed=false;
+  let gamepadFrame=0,gamepadIndex=null,gamepadMask=0,gamepadSystemMask=0;
+  // Standard Gamepad API button indices describe physical positions, not the printed labels.
+  const gamepadDirections=[[15,1],[14,2],[13,4],[12,8]];
+  const gamepadNesActions=[[0,128],[2,64]];
+  const gamepadSegaActions=[[2,128],[0,64],[1,256]];
+  const gamepadDuelActions=[...gamepadSegaActions,[4,512],[3,1024],[5,2048]];
   const tapFrames=new Map(),touchPanels=new WeakSet();
   const nativeTouch='ontouchstart' in window;
   const pointers=new Map(),keys=new Map(),memory=new Map();
@@ -83,7 +89,7 @@
   }
 
   function clearInput() {
-    pointers.clear();keys.clear();pendingPress=0;tapFrames.clear();
+    pointers.clear();keys.clear();gamepadMask=0;pendingPress=0;tapFrames.clear();
     runtime?.releaseInput();
     for(const button of document.querySelectorAll('.mario-touch-controls [data-mask]'))button.setAttribute('aria-pressed','false');
   }
@@ -105,6 +111,8 @@
   function leave() {
     if(!screenOpen)return;
     saveState();pause();screenOpen=false;generation++;
+    if(gamepadFrame)cancelAnimationFrame(gamepadFrame);
+    gamepadFrame=0;gamepadIndex=null;gamepadSystemMask=0;
     if(duel&&!runtime?.status)apiRequest('duel',{action:'leave',code:duel.code}).catch(()=>{});
     runtime?.dispose?.();runtime=null;lease=null;frameRender=null;duel=null;
     $('app').classList.remove('manual-playing');
@@ -128,7 +136,48 @@
   }
 
   function heldMask() {
-    return [...pointers.values()].reduce((mask,touch)=>mask|touch.mask,0)|[...keys.values()].reduce((mask,key)=>mask|key,0);
+    return gamepadMask|[...pointers.values()].reduce((mask,touch)=>mask|touch.mask,0)|[...keys.values()].reduce((mask,key)=>mask|key,0);
+  }
+
+  function pollGamepad() {
+    gamepadFrame=0;
+    if(!screenOpen)return;
+    const focused=!document.hidden&&document.hasFocus();
+    let next=0,system=focused?0:48;
+    if(focused){
+      let pads=[];
+      try{pads=navigator.getGamepads();}catch{}
+      const compatible=Array.from(pads).filter(pad=>pad?.connected&&pad.mapping==='standard');
+      const pad=compatible.find(item=>item.index===gamepadIndex)||compatible.find(item=>
+        item.buttons.slice(0,16).some(button=>button.pressed)
+        ||item.axes.slice(0,2).some(axis=>Math.abs(axis)>0.5));
+      gamepadIndex=pad?.index??null;
+      if(pad){
+        const pressed=index=>pad.buttons[index]?.pressed;
+        const sega=currentGame.platform==='sega';
+        const actions=duel?gamepadDuelActions:sega?gamepadSegaActions:gamepadNesActions;
+        const [x=0,y=0]=pad.axes;
+        if(playing){
+          for(const [index,mask]of gamepadDirections)if(pressed(index))next|=mask;
+          for(const [index,mask]of actions)if(pressed(index))next|=mask;
+          if(x>0.5)next|=1;
+          if(x < -0.5)next|=2;
+          if(y>0.5)next|=4;
+          if(y < -0.5)next|=8;
+        }
+        if(pressed(9))system|=16;
+        if(!sega&&pressed(8))system|=32;
+      }
+    }
+    const rising=system&~gamepadSystemMask;
+    gamepadSystemMask=system;
+    if(next!==gamepadMask){
+      const newlyPressed=next&~gamepadMask;
+      for(let mask=1;mask<=2048;mask*=2)if(newlyPressed&mask)press(mask);
+      gamepadMask=next;updateControls();
+    }
+    if(focused&&rising)systemButton((rising&16)||32);
+    gamepadFrame=requestAnimationFrame(pollGamepad);
   }
 
   function updateControls() {
@@ -139,7 +188,7 @@
 
   function press(mask) {
     // Two NES frames let even a quick tap reach the ROM's input polling.
-    // Sustained input still comes exclusively from fingers/keys held down.
+    // A held control keeps its mask after the short pulse ends.
     if(!(heldMask()&mask))tapFrames.set(mask,2);
   }
 
@@ -621,6 +670,7 @@
     // Block text selection/callouts only inside the manual game, not in lessons.
     panel.oncontextmenu=panel.onselectstart=event=>{if(screenOpen)event.preventDefault();};
     bindControls(pad);bindControls(actions);bindTouchControls(panel);refreshButtons();
+    if(typeof navigator.getGamepads==='function')gamepadFrame=requestAnimationFrame(pollGamepad);
     loadGame();
   }
 
@@ -645,9 +695,9 @@
   document.addEventListener('selectionchange',()=>{
     if(screenOpen){const selection=window.getSelection();if(selection?.rangeCount)selection.removeAllRanges();}
   });
-  window.addEventListener('blur',()=>{if(screenOpen){pause('Пауза. Нажми START.');saveState();}});
+  window.addEventListener('blur',()=>{if(screenOpen){gamepadSystemMask=48;pause('Пауза. Нажми START.');saveState();}});
   window.addEventListener('offline',()=>{if(screenOpen){pause('Нет связи с сервером. Нажми START после восстановления связи.');saveState();}});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&screenOpen){pause('Пауза. Нажми START.');saveState();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&screenOpen){gamepadSystemMask=48;pause('Пауза. Нажми START.');saveState();}});
   window.addEventListener('pagehide',()=>{if(screenOpen){pause();saveState();}});
   setInterval(()=>{if(screenOpen&&lease)heartbeat();},4000);
   setInterval(updateClock,250);
