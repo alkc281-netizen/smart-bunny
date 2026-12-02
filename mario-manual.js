@@ -21,7 +21,8 @@
   let gamepadFrame=0,gamepadIndex=null,gamepadMask=0,gamepadSystemMask=0;
   // Standard Gamepad API button indices describe physical positions, not the printed labels.
   const gamepadDirections=[[15,1],[14,2],[13,4],[12,8]];
-  const gamepadNesActions=[[0,128],[2,64]];
+  const gamepadNesActions=[[0,128],[1,64],[2,64]];
+  const gamepadNintendoNesActions=[[1,128],[0,64],[2,64]];
   const gamepadSegaActions=[[2,128],[0,64],[1,256]];
   const gamepadDuelActions=[...gamepadSegaActions,[4,512],[3,1024],[5,2048]];
   const tapFrames=new Map(),touchPanels=new WeakSet();
@@ -139,6 +140,13 @@
     return gamepadMask|[...pointers.values()].reduce((mask,touch)=>mask|touch.mask,0)|[...keys.values()].reduce((mask,key)=>mask|key,0);
   }
 
+  function gamepadActions(pad) {
+    if(duel)return gamepadDuelActions;
+    if(currentGame.platform==='sega')return gamepadSegaActions;
+    const nintendoLabels=/\bSN30\s*Pro\b|Vendor:\s*2dc8\s+Product:\s*6001\b/i.test(pad.id);
+    return nintendoLabels?gamepadNintendoNesActions:gamepadNesActions;
+  }
+
   function pollGamepad() {
     gamepadFrame=0;
     if(!screenOpen)return;
@@ -155,11 +163,10 @@
       if(pad){
         const pressed=index=>pad.buttons[index]?.pressed;
         const sega=currentGame.platform==='sega';
-        const actions=duel?gamepadDuelActions:sega?gamepadSegaActions:gamepadNesActions;
         const [x=0,y=0]=pad.axes;
         if(playing){
           for(const [index,mask]of gamepadDirections)if(pressed(index))next|=mask;
-          for(const [index,mask]of actions)if(pressed(index))next|=mask;
+          for(const [index,mask]of gamepadActions(pad))if(pressed(index))next|=mask;
           if(x>0.5)next|=1;
           if(x < -0.5)next|=2;
           if(y>0.5)next|=4;
