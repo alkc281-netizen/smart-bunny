@@ -3130,7 +3130,6 @@ function playerScreen(title, hint, screen) {
   message('');
   const panel = $('player-panel');
   panel.className='';
-  panel.onkeydown = null;
   panel.replaceChildren();
   startMusic();
   return panel;
@@ -3218,6 +3217,7 @@ async function loadPlayerSession() {
   authConfigured = status.configured;
   parentSession = status.parent;
   tvPlayers = status.tvPlayers ?? null;
+  $('app').classList.toggle('tv-menu-navigation', Boolean(tvPlayers));
   playerList = await playerRequest('');
   playerApiReady = true;
   chooseActivePlayer(status.player);
@@ -3225,6 +3225,7 @@ async function loadPlayerSession() {
     if (authConfigured) openPlayerPicker();
     else openParentSetup();
   }
+  startTvMenuNavigation();
 }
 
 function openTvPlayerPicker() {
@@ -3233,7 +3234,7 @@ function openTvPlayerPicker() {
   const choices = playerElement('div', '', panel);
   choices.className = 'player-choices tv-player-choices';
   let selecting = false;
-  const buttons = tvPlayers.map(player => {
+  for (const player of tvPlayers) {
     const button = playerButton(choices, '', async () => {
       if (selecting) return;
       if (writingPlayer) { message('Подожди завершения сохранения.'); return; }
@@ -3247,47 +3248,13 @@ function openTvPlayerPicker() {
     });
     playerElement('span', player.avatar, button).setAttribute('aria-hidden', 'true');
     playerElement('strong', player.name, button);
-    return button;
-  });
-  if (!buttons.length) playerElement('p', 'Детские профили появятся после настройки в родительском кабинете.', panel);
+  }
+  if (!tvPlayers.length) playerElement('p', 'Детские профили появятся после настройки в родительском кабинете.', panel);
   const actions = playerElement('div', '', panel);
   actions.className = 'player-choices';
-  buttons.push(playerButton(actions, 'Вход с паролем', () => { if (!selecting) openPlayerPicker(true); }));
-  if (activePlayer) buttons.push(playerButton(actions, 'Назад к игре', () => { if (!selecting) home(); }));
-  buttons[0].focus();
-
-  function move(direction) {
-    const current = buttons.indexOf(document.activeElement);
-    buttons[(current + direction + buttons.length) % buttons.length].focus();
-  }
-  panel.onkeydown = event => {
-    const direction = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[event.key];
-    if (!direction) return;
-    event.preventDefault();
-    move(direction);
-  };
-  if (typeof navigator.getGamepads !== 'function') return;
-  let previousDirection = 0;
-  let previousConfirm = true;
-  function pollGamepad() {
-    if (version !== playerScreenVersion) return;
-    requestAnimationFrame(pollGamepad);
-    if (document.hidden || !document.hasFocus()) return;
-    let pads;
-    try { pads = navigator.getGamepads(); } catch { return; }
-    const pad = Array.from(pads).find(item => item?.mapping === 'standard');
-    if (!pad) return;
-    const pressed = index => pad.buttons[index]?.pressed;
-    let direction = 0;
-    if (pressed(14) || pressed(12) || pad.axes[0] < -.55 || pad.axes[1] < -.55) direction = -1;
-    if (pressed(15) || pressed(13) || pad.axes[0] > .55 || pad.axes[1] > .55) direction = 1;
-    const confirm = Boolean(pressed(0));
-    if (direction && direction !== previousDirection) move(direction);
-    if (confirm && !previousConfirm && buttons.includes(document.activeElement)) document.activeElement.click();
-    previousDirection = direction;
-    previousConfirm = confirm;
-  }
-  requestAnimationFrame(pollGamepad);
+  playerButton(actions, 'Вход с паролем', () => { if (!selecting) openPlayerPicker(true); });
+  if (activePlayer) playerButton(actions, 'Назад к игре', () => { if (!selecting) home(); }).dataset.tvBack = '';
+  panel.querySelector('button').focus();
 }
 
 function openPlayerPicker(passwordOnly = false) {
@@ -3324,10 +3291,129 @@ function openPlayerPicker(passwordOnly = false) {
       if (version === playerScreenVersion) message(error.message);
     } finally { submit.disabled = false; }
   };
-  if (tvPlayers) playerButton(panel, 'К выбору игрока', () => openPlayerPicker());
+  if (tvPlayers) playerButton(panel, 'К выбору игрока', () => openPlayerPicker()).dataset.tvBack = '';
   if (activePlayer) playerButton(panel, 'Назад к игре', home);
   playerElement('p', 'Если забыл пароль, попроси родителя восстановить доступ.', panel).className = 'hint';
 }
+
+const tvMenuDirections = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+let tvMenuFrame = 0;
+let tvMenuScreen = '';
+let lastTvInput = 0;
+const tvEditing = element => element?.matches('input, select, textarea, [contenteditable]');
+const tvFocusable = element => element?.matches('button:enabled:not([aria-disabled="true"])')
+  && element.getClientRects().length > 0;
+
+function tvMenuButtons() {
+  const modal = document.querySelector('dialog[open]');
+  const app = $('app');
+  if (modal) return Array.from(modal.querySelectorAll('button')).filter(tvFocusable);
+  let selectors = '.display button, .toolbar button';
+  if (!activePlayer || phase === 'player-select') selectors = '#player-panel button';
+  else if (game && phase !== 'finished' && phase !== 'settings') selectors = '#answers button, #keypad button';
+  return Array.from(app.querySelectorAll(selectors)).filter(tvFocusable);
+}
+
+function focusTvButton(button) {
+  if (!button) return;
+  button.focus({preventScroll: true});
+  button.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+
+function moveTvFocus(buttons, [x, y]) {
+  const current = document.activeElement;
+  if (!buttons.includes(current)) { focusTvButton(buttons[0]); return; }
+  const source = current.getBoundingClientRect();
+  let closest, best = Infinity;
+  for (const button of buttons) {
+    if (button === current) continue;
+    const target = button.getBoundingClientRect();
+    const dx = (target.left + target.right - source.left - source.right) / 2;
+    const dy = (target.top + target.bottom - source.top - source.bottom) / 2;
+    const forward = dx * x + dy * y;
+    if (forward < 2) continue;
+    const sideways = x ? Math.abs(dy) : Math.abs(dx);
+    const gap = x ? Math.max(0, target.top - source.bottom, source.top - target.bottom)
+      : Math.max(0, target.left - source.right, source.left - target.right);
+    const distance = forward + 3 * gap + 1.5 * sideways;
+    if (distance < best) { closest = button; best = distance; }
+  }
+  focusTvButton(closest);
+}
+
+function backTvMenu(buttons) {
+  const modal = document.querySelector('dialog[open]');
+  if (modal) { modal.close(); return; }
+  if (phase === 'menu') { openPlayerPicker(); return; }
+  const back = buttons.find(button => button.matches('[data-tv-back], #settings-back'))
+    || buttons.find(button => /^←\s+\S/.test(button.textContent.trim()));
+  if (back) back.click();
+  else if (activePlayer && phase !== 'player-select') home();
+}
+
+function tvMenuInput() {
+  let pads;
+  try { pads = navigator.getGamepads(); } catch { return 0; }
+  for (const pad of pads) {
+    if (!pad?.connected || pad.mapping !== 'standard') continue;
+    const pressed = index => pad.buttons[index]?.pressed;
+    const [x = 0, y = 0] = pad.axes;
+    let direction = 0;
+    if (pressed(14) || x < -.55) direction = 1;
+    else if (pressed(15) || x > .55) direction = 2;
+    else if (pressed(12) || y < -.55) direction = 4;
+    else if (pressed(13) || y > .55) direction = 8;
+    const input = direction | (pressed(0) ? 16 : 0) | (pressed(1) ? 32 : 0);
+    if (input) return input;
+  }
+  return 0;
+}
+
+function pollTvMenu() {
+  tvMenuFrame = 0;
+  if (!tvPlayers) return;
+  tvMenuFrame = requestAnimationFrame(pollTvMenu);
+  // The emulator owns the controller until the game screen is closed.
+  if (phase === 'player-mario' || document.hidden || !document.hasFocus() || tvEditing(document.activeElement)) {
+    lastTvInput = null;
+    return;
+  }
+  const input = tvMenuInput();
+  const pressed = lastTvInput === null ? 0 : input & ~lastTvInput;
+  lastTvInput = input;
+  const screen = phase + ':' + playerScreenVersion;
+  const current = document.activeElement;
+  if (tvMenuScreen === screen && !pressed && tvFocusable(current)) return;
+  const buttons = tvMenuButtons();
+  if (tvMenuScreen !== screen || !buttons.includes(current)) focusTvButton(buttons[0]);
+  tvMenuScreen = screen;
+  if (!pressed) return;
+  window.bunnyActivity?.interact();
+  if (pressed & 32) backTvMenu(buttons);
+  else if (pressed & 16) {
+    if (buttons.includes(document.activeElement)) document.activeElement.click();
+  }
+  else {
+    const direction = {1: 'ArrowLeft', 2: 'ArrowRight', 4: 'ArrowUp', 8: 'ArrowDown'}[pressed & 15];
+    if (direction) moveTvFocus(buttons, tvMenuDirections[direction]);
+  }
+}
+
+function startTvMenuNavigation() {
+  if (tvPlayers && !tvMenuFrame && typeof navigator.getGamepads === 'function') {
+    tvMenuFrame = requestAnimationFrame(pollTvMenu);
+  }
+}
+
+document.addEventListener('keydown', event => {
+  if (!tvPlayers || phase === 'player-mario' || tvEditing(event.target)
+      || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+  const direction = tvMenuDirections[event.key];
+  if (direction) {
+    event.preventDefault();
+    moveTvFocus(tvMenuButtons(), direction);
+  }
+});
 
 function accountForm(panel, setup) {
   const form = playerElement('form', '', panel);
@@ -3408,7 +3494,7 @@ function openParentSettings() {
   const panel = playerScreen('Родительский кабинет', 'Назначь логин и пароль существующему профилю или создай новый', 'player-select');
   playerButton(panel,'📊 Занятия и прогресс детей',()=>openParentReports()).className='wide';
   accountForm(panel, false);
-  playerButton(panel, 'Назад к игре', home);
+  playerButton(panel, 'Назад к игре', home).dataset.tvBack = '';
 }
 
 async function logoutPlayer() {
@@ -4484,7 +4570,7 @@ window.bunnyActivity=(()=>{
   return {boundary(){sample();seal();for(const owner of queues.keys())persist(owner);},
     playerChanged(){last=performance.now();lastInput=last;previous=context();},
     answer(item){if(!activePlayer||parentSession)return;queue(activePlayer.id).answers.push(item);persist(activePlayer.id);},
-    flush};
+    flush,interact};
 })();
 
 loadPlayerSession().catch(() => {
