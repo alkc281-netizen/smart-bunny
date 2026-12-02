@@ -3343,7 +3343,12 @@ function moveTvFocus(buttons, [x, y]) {
 
 function backTvMenu(buttons) {
   const modal = document.querySelector('dialog[open]');
-  if (modal) { modal.close(); return; }
+  if (modal) {
+    const back = modal.querySelector('[data-tv-back]');
+    if (back) back.click();
+    else modal.close();
+    return;
+  }
   if (phase === 'menu') { openPlayerPicker(); return; }
   const back = buttons.find(button => button.matches('[data-tv-back], #settings-back'))
     || buttons.find(button => /^←\s+\S/.test(button.textContent.trim()));
@@ -3373,8 +3378,9 @@ function pollTvMenu() {
   tvMenuFrame = 0;
   if (!tvPlayers) return;
   tvMenuFrame = requestAnimationFrame(pollTvMenu);
-  // The emulator owns the controller until the game screen is closed.
-  if (phase === 'player-mario' || document.hidden || !document.hasFocus() || tvEditing(document.activeElement)) {
+  // The emulator owns the controller except when the TV time-limit dialog is open.
+  if ((phase === 'player-mario' && !$('manual-expiry')?.open)
+      || document.hidden || !document.hasFocus() || tvEditing(document.activeElement)) {
     lastTvInput = null;
     return;
   }
@@ -3406,7 +3412,7 @@ function startTvMenuNavigation() {
 }
 
 document.addEventListener('keydown', event => {
-  if (!tvPlayers || phase === 'player-mario' || tvEditing(event.target)
+  if (!tvPlayers || (phase === 'player-mario' && !$('manual-expiry')?.open) || tvEditing(event.target)
       || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
   const direction = tvMenuDirections[event.key];
   if (direction) {
