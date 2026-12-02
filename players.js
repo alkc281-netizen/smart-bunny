@@ -3260,7 +3260,9 @@ function openTvPlayerPicker() {
 function openPlayerPicker(passwordOnly = false) {
   if (!authConfigured) { openParentSetup(); return; }
   if (tvPlayers && !passwordOnly) { openTvPlayerPicker(); return; }
-  const panel = playerScreen('Вход в игру', 'Выбери аватар или введи свой логин', 'player-select');
+  const tv = Boolean(tvPlayers);
+  const hint = tv ? 'Открой клавиатуру, чтобы набрать данные геймпадом.' : 'Выбери аватар или введи свой логин';
+  const panel = playerScreen('Вход в игру', hint, 'player-select');
   const version = playerScreenVersion;
   const choices = playerElement('div', '', panel);
   choices.className = 'player-choices';
@@ -3269,15 +3271,39 @@ function openPlayerPicker(passwordOnly = false) {
   const login = authLoginField(form);
   const password = authField(form, 'Пароль', 'password', 'current-password');
   const remember = rememberField(form);
+  const submit = playerElement('button', 'Войти', form);
+  submit.type = 'submit';
+  let openPasswordKeyboard;
+  if (tv) {
+    const keyboardButton = (input, label, open) => {
+      const button = playerButton(form, label, open);
+      button.className = 'tv-keyboard-trigger';
+      input.parentElement.after(button);
+      return button;
+    };
+    const passwordTrigger = keyboardButton(password, 'Клавиатура для пароля', () => openPasswordKeyboard());
+    openPasswordKeyboard = () => openTvKeyboard(password, 'Пароль', passwordTrigger, () => focusTvButton(submit));
+    const loginTrigger = keyboardButton(login, 'Клавиатура для логина', () => {
+      openTvKeyboard(login, 'Логин', loginTrigger, openPasswordKeyboard, 'Далее');
+    });
+    loginTrigger.dataset.tvInitial = '';
+    const rememberButton = playerButton(form, 'Запомнить вход', () => {
+      remember.checked = !remember.checked;
+      rememberButton.setAttribute('aria-pressed', String(remember.checked));
+      rememberButton.textContent = remember.checked ? '✓ Запомнить вход' : 'Запомнить вход';
+    });
+    rememberButton.setAttribute('aria-pressed', 'false');
+    remember.parentElement.hidden = true;
+    remember.parentElement.after(rememberButton);
+  }
   for (const player of playerList.filter(item => item.ready)) {
     playerButton(choices, player.avatar + ' ' + player.name, () => {
       login.value = player.login;
       password.value = '';
-      password.focus();
+      if (tv) openPasswordKeyboard();
+      else password.focus();
     });
   }
-  const submit = playerElement('button', 'Войти', form);
-  submit.type = 'submit';
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
@@ -3294,6 +3320,83 @@ function openPlayerPicker(passwordOnly = false) {
   if (tvPlayers) playerButton(panel, 'К выбору игрока', () => openPlayerPicker()).dataset.tvBack = '';
   if (activePlayer) playerButton(panel, 'Назад к игре', home);
   playerElement('p', 'Если забыл пароль, попроси родителя восстановить доступ.', panel).className = 'hint';
+}
+
+const tvKeyboardLayouts = {
+  en: ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'],
+  ru: ['1234567890', 'йцукенгшщзхъ', 'фывапролджэ', 'ячсмитьбюё'],
+  symbols: ['1234567890', '!@#$%^&*()-_', '+=[]{}\\|;:', '`~\'",.<>/?'],
+};
+
+function openTvKeyboard(input, title, trigger, onDone, doneLabel = 'Готово') {
+  const secret = input.type === 'password';
+  let value = input.value;
+  let layout = 'en';
+  let language = 'en';
+  let uppercase = false;
+  const dialog = playerElement('dialog', '', $('player-panel'));
+  dialog.className = 'tv-keyboard';
+  dialog.setAttribute('aria-labelledby', 'tv-keyboard-title');
+  playerElement('h2', title, dialog).id = 'tv-keyboard-title';
+  const preview = playerElement('output', '', dialog);
+  preview.setAttribute('aria-label', title);
+  const keys = playerElement('div', '', dialog);
+  const mode = playerElement('div', '', dialog);
+  mode.className = 'tv-keyboard-row';
+  const actions = playerElement('div', '', dialog);
+  actions.className = 'tv-keyboard-row tv-keyboard-actions';
+
+  function displayValue() {
+    preview.textContent = secret ? '●'.repeat(Array.from(value).length) : value;
+  }
+  function append(character) {
+    if (value.length + character.length <= input.maxLength) value += character;
+    displayValue();
+  }
+  function close() {
+    dialog.close();
+    dialog.remove();
+  }
+  function renderKeys() {
+    keys.replaceChildren();
+    for (const row of tvKeyboardLayouts[layout]) {
+      const group = playerElement('div', '', keys);
+      group.className = 'tv-keyboard-row';
+      for (const key of row) {
+        const character = uppercase ? key.toLocaleUpperCase(layout === 'ru' ? 'ru' : 'en') : key;
+        playerButton(group, character, () => append(character));
+      }
+    }
+    symbols.textContent = layout === 'symbols' ? 'Буквы' : 'Символы';
+    symbols.setAttribute('aria-pressed', String(layout === 'symbols'));
+    shift.setAttribute('aria-pressed', String(uppercase));
+  }
+
+  const languageButton = playerButton(mode, 'РУ', () => {
+    language = language === 'en' ? 'ru' : 'en';
+    layout = language;
+    languageButton.textContent = language === 'en' ? 'РУ' : 'EN';
+    renderKeys();
+  });
+  const symbols = playerButton(mode, 'Символы', () => {
+    layout = layout === 'symbols' ? language : 'symbols';
+    renderKeys();
+  });
+  const shift = playerButton(mode, 'Aa', () => { uppercase = !uppercase; renderKeys(); });
+  shift.setAttribute('aria-label', 'Заглавные буквы');
+  if (secret) playerButton(mode, 'Пробел', () => append(' '));
+  const erase = playerButton(mode, '⌫', () => {
+    value = Array.from(value).slice(0, -1).join('');
+    displayValue();
+  });
+  erase.setAttribute('aria-label', 'Удалить последний символ');
+  const cancel = playerButton(actions, 'Отмена', () => { close(); focusTvButton(trigger); });
+  cancel.dataset.tvBack = '';
+  playerButton(actions, doneLabel, () => { input.value = value; close(); onDone(); });
+  dialog.oncancel = event => { event.preventDefault(); cancel.click(); };
+  displayValue();
+  renderKeys();
+  dialog.showModal();
 }
 
 const tvMenuDirections = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
@@ -3391,7 +3494,9 @@ function pollTvMenu() {
   const current = document.activeElement;
   if (tvMenuScreen === screen && !pressed && tvFocusable(current)) return;
   const buttons = tvMenuButtons();
-  if (tvMenuScreen !== screen || !buttons.includes(current)) focusTvButton(buttons[0]);
+  if (tvMenuScreen !== screen || !buttons.includes(current)) {
+    focusTvButton(buttons.find(button => button.hasAttribute('data-tv-initial')) || buttons[0]);
+  }
   tvMenuScreen = screen;
   if (!pressed) return;
   window.bunnyActivity?.interact();
