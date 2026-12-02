@@ -19,6 +19,7 @@
   let canvas,status,pauseButton,startButton,clock,frameRender,emulatorPauseButton;
   let pendingPress=0,audioPrimed=false;
   let gamepadFrame=0,gamepadIndex=null,gamepadMask=0,gamepadSystemMask=0;
+  let tvSystemHeld=0,tvExitRequested=false;
   // Standard Gamepad API button indices describe physical positions, not the printed labels.
   const gamepadDirections=[[15,1],[14,2],[13,4],[12,8]];
   const gamepadNesActions=[[0,128],[1,64],[2,64]];
@@ -116,6 +117,7 @@
     saveState();pause();screenOpen=false;generation++;
     if(gamepadFrame)cancelAnimationFrame(gamepadFrame);
     gamepadFrame=0;gamepadIndex=null;gamepadSystemMask=0;
+    tvSystemHeld=0;tvExitRequested=false;
     if(duel&&!runtime?.status)apiRequest('duel',{action:'leave',code:duel.code}).catch(()=>{});
     runtime?.dispose?.();runtime=null;lease=null;frameRender=null;duel=null;
     $('app').classList.remove('manual-playing');
@@ -149,11 +151,23 @@
     return nintendoLabels?gamepadNintendoNesActions:gamepadNesActions;
   }
 
+  function tvGamepadSystem(current) {
+    const released=tvSystemHeld&~current;
+    tvSystemHeld=current;
+    if(tvExitRequested)return;
+    if(current===48){
+      tvExitRequested=true;
+      openLibrary();
+    }else if(released&16)systemButton(16);
+    else if((released&32)&&currentGame.platform!=='sega')systemButton(32);
+  }
+
   function pollGamepad() {
     gamepadFrame=0;
     if(!screenOpen)return;
     const focused=!document.hidden&&document.hasFocus();
     let next=0,system=focused?0:48;
+    let tvPadPresent=false;
     if(focused){
       let pads=[];
       try{pads=navigator.getGamepads();}catch{}
@@ -163,6 +177,7 @@
         ||item.axes.slice(0,2).some(axis=>Math.abs(axis)>0.5));
       gamepadIndex=pad?.index??null;
       if(pad){
+        tvPadPresent=true;
         const pressed=index=>pad.buttons[index]?.pressed;
         const sega=currentGame.platform==='sega';
         const [x=0,y=0]=pad.axes;
@@ -175,7 +190,7 @@
           if(y < -0.5)next|=8;
         }
         if(pressed(9))system|=16;
-        if(!sega&&pressed(8))system|=32;
+        if((!sega||tvPlayers)&&pressed(8))system|=32;
       }
     }
     const rising=system&~gamepadSystemMask;
@@ -185,7 +200,10 @@
       for(let mask=1;mask<=2048;mask*=2)if(newlyPressed&mask)press(mask);
       gamepadMask=next;updateControls();
     }
-    if(focused&&rising)systemButton((rising&16)||32);
+    if(tvPlayers){
+      if(tvPadPresent&&!$('manual-expiry')?.open)tvGamepadSystem(system);
+      else tvSystemHeld=0;
+    }else if(focused&&rising)systemButton((rising&16)||32);
     gamepadFrame=requestAnimationFrame(pollGamepad);
   }
 
@@ -433,6 +451,10 @@
   }
 
   async function systemButton(mask) {
+    if(tvPlayers&&screenOpen&&!loading&&!lease&&mask===16&&!startButton.hidden){
+      startButton.click();
+      return;
+    }
     if(!screenOpen||!runtime||!lease||loading)return;
     unlockAudio();
     if(!playing){
@@ -593,7 +615,11 @@
     }catch(error){
       if(current===generation&&screenOpen){
         if(error.status===403&&lease)expire();
-        else{pause(error.message||'Не удалось запустить игру.');startButton.hidden=false;startButton.disabled=false;refreshAccess();}
+        else{
+          const text=error.message||'Не удалось запустить игру.';
+          pause(tvPlayers?text+' Нажми START, чтобы повторить.':text);
+          startButton.hidden=false;startButton.disabled=false;refreshAccess();
+        }
         if(error.status===401)loadPlayerSession().catch(()=>{});
       }
     }finally{if(current===generation){loading=false;startButton.disabled=false;}}
@@ -610,6 +636,7 @@
     const panel=playerScreen('🎮 Игры','Выбери приключение','player-nes-library');
     playerElement('p',allowed.admin?'Администратор · без ограничения времени':'Общий запас: '+timeAvailable(allowed),panel).className='hint';
     playerElement('p','У каждой игры своё сохранение. При переключении оставшиеся минуты сохраняются.',panel).className='hint';
+    if(tvPlayers)playerElement('p','Чтобы выйти из игры, нажми START и SELECT одновременно.',panel).className='hint';
     for(const [system,catalog] of [['NES',gameCatalog],['Sega Mega Drive / Genesis',segaCatalog]]){
       if(!catalog.length)continue;
       playerElement('h2',system,panel);
@@ -711,6 +738,11 @@
 
   document.addEventListener('keydown',event=>{
     if(!screenOpen||$('manual-expiry')?.open||['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName))return;
+    if(tvPlayers&&event.code==='Escape'){
+      event.preventDefault();
+      if(!event.repeat&&!tvExitRequested){tvExitRequested=true;openLibrary();}
+      return;
+    }
     if(['Escape','KeyP','Enter','ShiftLeft','ShiftRight'].includes(event.code)){
       event.preventDefault();if(!event.repeat&&!(currentGame.platform==='sega'&&event.code.startsWith('Shift')))systemButton(event.code.startsWith('Shift')?32:16);return;
     }
