@@ -26,7 +26,7 @@
   const gamepadNesActions=[[0,128],[1,64],[2,64]];
   const gamepadNintendoNesActions=[[1,128],[0,64],[2,64]];
   const gamepadSegaActions=[[2,128],[0,64],[1,256]];
-  const gamepadDuelActions=[...gamepadSegaActions,[4,512],[3,1024],[5,2048]];
+  const gamepadSixButtonActions=[...gamepadSegaActions,[4,512],[3,1024],[5,2048]];
   const tapFrames=new Map(),touchPanels=new WeakSet();
   const nativeTouch='ontouchstart' in window;
   const pointers=new Map(),keys=new Map(),memory=new Map();
@@ -147,7 +147,7 @@
   }
 
   function gamepadActions(pad) {
-    if(duel)return gamepadDuelActions;
+    if(currentGame.sixButtonPad)return gamepadSixButtonActions;
     if(currentGame.platform==='sega')return gamepadSegaActions;
     const nintendoLabels=/\bSN30\s*Pro\b|Vendor:\s*2dc8\s+Product:\s*6001\b/i.test(pad.id);
     return nintendoLabels?gamepadNintendoNesActions:gamepadNesActions;
@@ -660,7 +660,7 @@
       if(!timerOk||current!==generation||!screenOpen)return;
       playing=true;lastFrame=null;report('');
       if(emulatorPauseButton){emulatorPauseButton.disabled=false;emulatorPauseButton.textContent='Ⅱ';emulatorPauseButton.setAttribute('aria-label','Пауза — игра и заработанное время');emulatorPauseButton.setAttribute('aria-pressed','false');}
-      pauseButton.textContent='START';pauseButton.setAttribute('aria-label',currentGame.emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза');pauseButton.setAttribute('aria-pressed','false');
+      pauseButton.textContent='START';pauseButton.setAttribute('aria-label',emulatorPauseButton?'START — начать игру / подтвердить':'START — начать игру или пауза');pauseButton.setAttribute('aria-pressed','false');
       if(recovered)runtime.skipIntro?.();
       frameRequest=requestAnimationFrame(tick);
       saveState();
@@ -677,19 +677,32 @@
     }finally{if(current===generation){loading=false;startButton.disabled=false;}}
   }
 
+  async function availableSegaGames() {
+    const present=await Promise.all(segaCatalog.map(async game=>{
+      if(!game.optionalRom)return true;
+      try {
+        const response=await fetch('assets/emulation/sega/'+game.id+'.md',{
+          method:'HEAD',signal:AbortSignal.timeout(2500),
+        });
+        return response.ok&&Number(response.headers.get('Content-Length'))===game.size;
+      }catch{return false;}
+    }));
+    return segaCatalog.filter((_,index)=>present[index]);
+  }
+
   async function openLibrary() {
     if(!activePlayer)return;
     // Save and pause the old game before checking access or rendering the picker.
     if(screenOpen){await saveState();leave();}
     const version=++libraryVersion,player=activePlayer.id;
-    const allowed=await refreshAccess();
+    const [allowed,availableSega]=await Promise.all([refreshAccess(),availableSegaGames()]);
     if(version!==libraryVersion||activePlayer?.id!==player)return;
     if(!canPlay(allowed)){await open();return;}
     const panel=playerScreen('🎮 Игры','Выбери приключение','player-nes-library');
     playerElement('p',allowed.admin?'Администратор · без ограничения времени':'Общий запас: '+timeAvailable(allowed),panel).className='hint';
     playerElement('p','У каждой игры своё сохранение. При переключении оставшиеся минуты сохраняются.',panel).className='hint';
     if(tvPlayers)playerElement('p','Чтобы выйти из игры, нажми START и SELECT одновременно.',panel).className='hint';
-    for(const [system,catalog] of [['NES',gameCatalog],['Sega Mega Drive / Genesis',segaCatalog]]){
+    for(const [system,catalog] of [['NES',gameCatalog],['Sega Mega Drive / Genesis',availableSega]]){
       if(!catalog.length)continue;
       playerElement('h2',system,panel);
       const grid=playerElement('div','',panel);grid.className='nes-library';
@@ -708,7 +721,7 @@
     $('heading').scrollIntoView?.({block:'start'});
   }
 
-  async function open(gameId, room=null) {
+  async function open(gameId, room=null, {solo=false}={}) {
     if(!activePlayer)return;
     if(screenOpen){await saveState();leave();}
     currentGame=[...gameCatalog,...segaCatalog].find(game=>game.id===gameId)||gameCatalog[0];
@@ -731,10 +744,18 @@
       $('heading').scrollIntoView?.({block:'start'});
       return;
     }
-    if(selected.duel&&!room){
-      const lobby=playerScreen(selected.title,'','player-sega-duel');
-      openDuelLobby(selected,lobby);
-      playerButton(lobby,'← К играм',openLibrary).className='wide';
+    if(selected.duel&&!room&&!solo){
+      const panel=playerScreen(selected.title,'Выбери режим игры','player-sega-mode');
+      const choices=playerElement('div','',panel);choices.className='player-choices';
+      const single=playerButton(choices,'1 игрок',()=>open(selected.id,null,{solo:true}));
+      single.dataset.tvInitial='';
+      playerButton(choices,'2 игрока',()=>{
+        const lobby=playerScreen(selected.title,'','player-sega-duel');
+        openDuelLobby(selected,lobby);
+        const back=playerButton(lobby,'← К выбору режима',()=>open(selected.id));
+        back.className='wide';back.dataset.tvBack='';
+      });
+      playerButton(panel,'← К играм',openLibrary).className='wide';
       return;
     }
     const panel=playerScreen('🎮 '+selected.title,'', 'player-mario');
@@ -742,8 +763,9 @@
     $('app').classList.add('manual-playing');
     const layout=playerElement('div','',panel);
     const sega=currentGame.platform==='sega';
+    const emulatorPause=selected.emulatorPause||(selected.duel&&!room);
     layout.className=sega?'manual-layout manual-layout-sega':'manual-layout';
-    if(duel)layout.className+=' manual-layout-duel';
+    if(selected.sixButtonPad)layout.className+=' manual-layout-six-button';
     const left=playerElement('div','',layout);left.className='manual-side manual-left';
     clock=playerElement('p','',left);clock.id='manual-clock';
     status=playerElement('p','',left);status.id='manual-status';status.setAttribute('role','status');
@@ -752,11 +774,11 @@
     const right=playerElement('div','',layout);right.className='manual-side manual-right';
     const top=playerElement('div','',right);top.className='manual-top';
     pauseButton=playerButton(top,'START',()=>systemButton(16));pauseButton.disabled=true;pauseButton.id='manual-pause';
-    if(currentGame.id==='desert-demolition'&&phoneControls())
+    if((selected.id==='desert-demolition'||selected.duel)&&phoneControls())
       bindPhoneStart(pauseButton);
-    pauseButton.setAttribute('aria-label',currentGame.emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза');pauseButton.setAttribute('aria-pressed','false');
+    pauseButton.setAttribute('aria-label',emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза');pauseButton.setAttribute('aria-pressed','false');
     emulatorPauseButton=null;
-    if(currentGame.emulatorPause){
+    if(emulatorPause){
       emulatorPauseButton=playerButton(right,'Ⅱ',async()=>{
         if(!runtime||!lease||loading)return;
         if(playing){pause('Пауза. Нажми ▶ для продолжения.');await saveState();}
@@ -777,7 +799,7 @@
     }
     const actions=playerElement('div','',right);actions.className='manual-action-pad mario-touch-controls';actions.setAttribute('role','group');actions.setAttribute('aria-label','Действия');
     const buttons=sega?[['A',128,currentGame.a],['B',64,currentGame.b],['C',256,currentGame.c]]:[['B',64,currentGame.b],['A',128,currentGame.a]];
-    if(duel)buttons.push(['X',512,currentGame.x],['Y',1024,currentGame.y],['Z',2048,currentGame.z]);
+    if(selected.sixButtonPad)buttons.push(['X',512,currentGame.x],['Y',1024,currentGame.y],['Z',2048,currentGame.z]);
     for(const [name,mask,note]of buttons){
       const action=playerElement('div','',actions);action.className='manual-action manual-action-'+name.toLowerCase();
       const button=playerButton(action,name,()=>{});button.dataset.mask=mask;button.setAttribute('aria-label',name+' · '+note);
@@ -801,7 +823,7 @@
       event.preventDefault();if(!event.repeat&&!(currentGame.platform==='sega'&&event.code.startsWith('Shift')))systemButton(event.code.startsWith('Shift')?32:16);return;
     }
     const sega=currentGame.platform==='sega';
-    const mask={ArrowRight:1,ArrowLeft:2,ArrowDown:4,ArrowUp:8,KeyZ:sega?128:64,KeyX:sega?64:128,KeyC:sega?256:0,KeyA:duel?512:0,KeyS:duel?1024:0,KeyD:duel?2048:0,Space:sega?64:128}[event.code];
+    const mask={ArrowRight:1,ArrowLeft:2,ArrowDown:4,ArrowUp:8,KeyZ:sega?128:64,KeyX:sega?64:128,KeyC:sega?256:0,KeyA:currentGame.sixButtonPad?512:0,KeyS:currentGame.sixButtonPad?1024:0,KeyD:currentGame.sixButtonPad?2048:0,Space:sega?64:128}[event.code];
     if(playing&&mask){event.preventDefault();unlockAudio();if(!keys.has(event.code))press(mask);keys.set(event.code,mask);}
   });
   document.addEventListener('keyup',event=>{if(keys.delete(event.code))event.preventDefault();});

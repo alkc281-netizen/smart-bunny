@@ -744,10 +744,20 @@
     a:'Трюк',b:'Прыжок',c:'Рывок',hint:'Выбери Дорожного Бегуна или Койота.',
     size:1048576,crc:0xc287343d,
   }),Object.freeze({
+    id:'world-of-illusion',platform:'sega',title:'World of Illusion',
+    subtitle:'Микки Маус и Дональд Дак',cover:'title-world-of-illusion.png',
+    a:'Рывок',b:'Магия',c:'Прыжок',hint:'C — открыть карточку в меню. START — начать игру.',
+    size:1048576,crcs:Object.freeze([0x121c6a49,0x921ebd1c]),optionalRom:true,
+  }),Object.freeze({
+    id:'aladdin',platform:'sega',title:'Disney’s Aladdin',
+    subtitle:'Аладдин',cover:'title-aladdin.png',
+    a:'Яблоко',b:'Сабля',c:'Прыжок',hint:'A — бросить яблоко. START — начать игру.',
+    size:2097152,crcs:Object.freeze([0xd1845e8f,0xed427ea9,0xe4a7aa54]),optionalRom:true,
+  }),Object.freeze({
     id:'ultimate-mortal-kombat-3',platform:'sega',title:'Ultimate Mortal Kombat 3',
-    subtitle:'Дуэль на двух телефонах',cover:'title-ultimate-mortal-kombat-3.png',
+    subtitle:'Одиночная игра и сетевая дуэль',cover:'title-ultimate-mortal-kombat-3.png',
     a:'Рука ↓',b:'Блок',c:'Нога ↓',x:'Рука ↑',y:'Бег',z:'Нога ↑',
-    hint:'Создай комнату или введи код соперника.',duel:true,
+    hint:'Один игрок против компьютера или два игрока по коду комнаты.',duel:true,sixButtonPad:true,
     size:4194304,crc:0x7290770d,
   })]);
   const genesisAssets='./assets/emulation/sega/';
@@ -832,7 +842,7 @@
     const coreName=useDesertCore?'genesis_plus_gx_wide_desert_libretro'
       :useKombatCore?'genesis_plus_gx_wide_kombat_libretro':stockCore;
     const cartridge=readGenesisFile(game.id+'.md').then(bytes=>{
-      if(bytes.length!==game.size||cartridgeCrc(bytes)!==game.crc)
+      if(bytes.length!==game.size||!(game.crcs??[game.crc]).includes(cartridgeCrc(bytes)))
         throw Error('Игровой файл Sega повреждён. Сообщи родителю.');
       return bytes;
     });
@@ -854,7 +864,7 @@
         host.getFramebuffer();
         if(wide&&useDesertCore&&typeof host.mod._bunny_desert_map_ready!=='function')
           throw Error('Не удалось запустить широкий режим Sega.');
-        if(game.duel){
+        if(game.sixButtonPad){
           const sixButtonPad=0x201; // libretro RETRO_DEVICE_MDPAD_6B
           host.mod._retro_set_controller_port_device(0,sixButtonPad);
           host.mod._retro_set_controller_port_device(1,sixButtonPad);
@@ -978,7 +988,7 @@
         playEffectSamples(audioSampleRate);
       },
       // Desert Demolition's native START pause flag in Genesis work RAM.
-      isPaused:()=>!game.duel&&host.readMemory('system_ram',0x6f6e,1)[0]===1,
+      isPaused:()=>useDesertCore&&host.readMemory('system_ram',0x6f6e,1)[0]===1,
       status:()=>introFrames!==null?'Открываем меню…':'',
       releaseInput,
       snapshot(){releaseInput();return {version:1,bytes:host.serializeState()};},

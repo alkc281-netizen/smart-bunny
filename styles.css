@@ -878,10 +878,10 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
   .manual-layout-sega #manual-start { top: 120px; }
 }
 
-.manual-layout-duel .manual-action-pad {
+.manual-layout-six-button .manual-action-pad {
   display: grid;
   grid-template-columns: repeat(3, var(--key));
   gap: 8px 5px;
 }
-.manual-layout-duel .manual-action:nth-child(n+4) { grid-row: 1; }
-.manual-layout-duel .manual-control-note { font-size: 10px; }
+.manual-layout-six-button .manual-action:nth-child(n+4) { grid-row: 1; }
+.manual-layout-six-button .manual-control-note { font-size: 10px; }
