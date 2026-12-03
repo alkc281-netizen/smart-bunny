@@ -815,6 +815,43 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 .manual-layout-sega .manual-action-pad { gap: 5px; }
 @media (orientation: landscape) {
   .manual-layout-sega .manual-view { height: min(100dvh,75vw); }
+  .manual-layout-sega[data-sega-wide] {
+    --wide-width: calc(min(100dvh,75vw) * var(--wide-ratio));
+    --game-width: min(100vw,var(--wide-width));
+  }
+  .manual-layout-sega[data-sega-wide] .manual-view { grid-area: 1 / 2; }
+  .manual-layout-sega[data-sega-wide] .manual-view canvas {
+    inset: 0 auto 0 50%;
+    width: var(--wide-width);
+    transform: translateX(-50%);
+  }
+  .manual-layout-sega[data-sega-wide] .manual-side {
+    grid-area: 1 / 1 / 2 / -1;
+    width: min(152px,38vw);
+    pointer-events: none;
+  }
+  .manual-layout-sega[data-sega-wide] .manual-left { justify-self: start; }
+  .manual-layout-sega[data-sega-wide] .manual-right { justify-self: end; }
+  .manual-layout-sega[data-sega-wide] .manual-side button,
+  .manual-layout-sega[data-sega-wide] .mario-touch-controls { pointer-events: auto; }
+  .manual-layout-sega[data-sega-wide] #manual-clock {
+    inset-inline: 0 auto;
+    max-width: 88px;
+    font-size: 10px;
+  }
+  .manual-layout-sega[data-sega-wide] #manual-status {
+    inset-inline: 0 auto;
+    max-width: 110px;
+  }
+  .manual-layout-sega[data-sega-wide] #manual-home {
+    left: 0;
+    transform: none;
+    font-size: 11px;
+  }
+  .manual-layout-sega[data-sega-wide] .manual-top {
+    justify-content: flex-end;
+    padding-right: 0;
+  }
   .manual-layout-sega #manual-clock { font-size: clamp(12px, calc(var(--key) / 3), 14px); }
   .manual-layout-sega .manual-action-pad {
     display: grid;
@@ -829,6 +866,12 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
 @media (orientation: portrait) {
   .manual-layout-sega .manual-view {
     width: min(100vw,calc((100dvh - 300px) * var(--game-ratio)),calc(62dvh * var(--game-ratio)));
+  }
+  /* If the game is paused during rotation, show the centre of its last wide frame. */
+  .manual-layout-sega[data-sega-wide] .manual-view canvas {
+    inset: 0 auto 0 50%;
+    width: calc(100% * var(--wide-scale));
+    transform: translateX(-50%);
   }
   .manual-layout-sega #manual-home { top: 44px; }
   .manual-layout-sega #manual-status { top: 88px; }
