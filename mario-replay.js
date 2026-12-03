@@ -776,6 +776,52 @@
     return genesisCores.get(wide);
   }
 
+  function repairGenesisWideEdges(pixels,width,height){
+    const side=(width-320)/2;
+    if(side<6)return;
+    function isSolidColumn(x,color){
+      for(let y=1;y<height;y++){
+        if(pixels[y*width+x]!==color)return false;
+      }
+      return true;
+    }
+    function hasScenery(x,color){
+      const top=pixels[x];
+      let different=0,changes=0,previous=top;
+      for(let y=0;y<height;y+=4){
+        const pixel=pixels[y*width+x];
+        if(pixel!==color)different++;
+        if(pixel!==previous)changes++;
+        previous=pixel;
+      }
+      return different>=height/8&&changes>=4;
+    }
+    function repairSide(start,end){
+      for(let x=start;x<end;){
+        const first=x,color=pixels[x++];
+        if(!isSolidColumn(first,color))continue;
+        while(x<end&&pixels[x]===color&&isSolidColumn(x,color))x++;
+        const span=x-first;
+        // The game can expose a solid tile column beyond the 320-pixel playfield.
+        // Bridge narrow, full-height gaps only when scenery is visible on both sides.
+        if(first===start||x===end||span<4||span>16||
+          !hasScenery(first-1,color)||!hasScenery(x,color))continue;
+        for(let y=0;y<height;y++){
+          const row=y*width,left=pixels[row+first-1],right=pixels[row+x];
+          for(let offset=0;offset<span;offset++){
+            const weight=(offset+1)/(span+1),keep=1-weight;
+            const red=Math.round((left&255)*keep+(right&255)*weight);
+            const green=Math.round(((left>>>8)&255)*keep+((right>>>8)&255)*weight);
+            const blue=Math.round(((left>>>16)&255)*keep+((right>>>16)&255)*weight);
+            pixels[row+first+offset]=0xff000000|(blue<<16)|(green<<8)|red;
+          }
+        }
+      }
+    }
+    repairSide(0,side);
+    repairSide(width-side,width);
+  }
+
   async function manualGenesis(id,canvas,displayMode) {
     const game=genesisGames.find(item=>item.id===id);
     if(!game)throw Error('Игра Sega не найдена.');
@@ -856,6 +902,7 @@
           draw=createRoundedRenderer(canvas,{width,height});
         }
         decodePixelsInto(pixels,width,height,frame.pixels,frame.pitch,frame.format);
+        if(wide)repairGenesisWideEdges(packed,width,height);
         draw(packed);
         sampleCount=0;
         for(const chunk of host.state.audioRing)
