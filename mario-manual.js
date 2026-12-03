@@ -261,7 +261,7 @@
   }
 
   function reconcileTouches(event,cancelled=false) {
-    const live=new Set([...event.touches].map(touch=>'touch:'+touch.identifier));
+    const live=new Set(Array.from(event.touches,touch=>'touch:'+touch.identifier));
     for(const id of [...pointers.keys()])
       if(id.startsWith('touch:')&&!live.has(id))releaseContact(id,cancelled);
   }
@@ -273,25 +273,25 @@
     // the real active-finger list instead of relying on pointer capture alone.
     panel.addEventListener('touchstart',event=>{
       if(!screenOpen)return;
-      event.preventDefault();reconcileTouches(event);unlockAudio();
-      const selection=window.getSelection();if(selection?.rangeCount)selection.removeAllRanges();
-      for(const touch of event.changedTouches){
+      reconcileTouches(event);unlockAudio();
+      for(const touch of Array.from(event.changedTouches)){
+        const pad=touch.target.closest?.('.mario-touch-controls');
+        if(!pad||!panel.contains(pad))continue;
+        event.preventDefault();
         const button=touch.target.closest('button')||touch.target.closest('.manual-action')?.querySelector('button');
-        if(!button||!panel.contains(button)||button.disabled)continue;
-        const pad=button.closest('.mario-touch-controls');
-        if(pad&&playing){
+        if(button&&!button.disabled&&playing){
           const mask=Number(button.dataset.mask);press(mask);
           pointers.set('touch:'+touch.identifier,{mask,button,pad});
-        }else if(!pad)button.click();
+        }
       }
       updateControls();
     },{passive:false});
     panel.addEventListener('touchmove',event=>{
       if(!screenOpen)return;
-      event.preventDefault();reconcileTouches(event);
-      for(const touch of event.changedTouches){
+      reconcileTouches(event);
+      for(const touch of Array.from(event.changedTouches)){
         const contact=pointers.get('touch:'+touch.identifier);
-        if(contact)moveContact(contact,touch.clientX,touch.clientY);
+        if(contact){event.preventDefault();moveContact(contact,touch.clientX,touch.clientY);}
       }
     },{passive:false});
   }
@@ -457,12 +457,15 @@
     }
     if(!screenOpen||!runtime||!lease||loading)return;
     unlockAudio();
+    let resumed=false;
     if(!playing){
       const nativePaused=runtime.isPaused();
       if(!await resume())return;
       // Returning from a browser/background pause must not immediately pause a running ROM.
-      if(mask===16&&!nativePaused)return;
+      resumed=mask===16&&!nativePaused;
     }
+    if(mask===16&&runtime.skipIntro?.())return;
+    if(resumed)return;
     if(currentGame.platform==='sega')tapFrames.set(mask,3);
     else pendingPress|=mask;
     if(mask===16)saveState();
@@ -758,7 +761,7 @@
   for(const type of ['touchend','touchcancel'])window.addEventListener(type,event=>{
     if(!screenOpen)return;
     reconcileTouches(event,type==='touchcancel');
-    if(event.cancelable&&event.target.closest?.('#player-panel'))event.preventDefault();
+    if(event.cancelable&&event.target.closest?.('#player-panel .mario-touch-controls'))event.preventDefault();
   },{capture:true,passive:false});
   document.addEventListener('selectionchange',()=>{
     if(screenOpen){const selection=window.getSelection();if(selection?.rangeCount)selection.removeAllRanges();}
