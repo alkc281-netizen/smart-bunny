@@ -587,8 +587,7 @@
       const sega=currentGame.platform==='sega';
       const render=sega?null:window.bunnyReplay.createRenderer(canvas,{deferred:true});
       frameRender=render;
-      const displayMode=tvPlayers?'tv':matchMedia('(pointer: coarse)').matches?'phone':null;
-      const next=sega?await window.bunnyReplay.manualGenesis(currentGame.id,canvas,displayMode)
+      const next=sega?await window.bunnyReplay.manualGenesis(currentGame.id,canvas)
         :currentGame.id==='mario'?await window.bunnyReplay.manual(null,render)
         :await window.bunnyReplay.manualGame(currentGame.id,render);
       if(!next||current!==generation||activePlayer?.id!==player||!screenOpen){

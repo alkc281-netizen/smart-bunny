@@ -751,7 +751,7 @@
     size:4194304,crc:0x7290770d,
   })]);
   const genesisAssets='./assets/emulation/sega/';
-  const genesisCores=new Map();
+  let genesisCore;
 
   async function readGenesisFile(file) {
     const response=await fetch(genesisAssets+file);
@@ -763,95 +763,29 @@
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  function loadGenesisCore(wide) {
-    // Load Sega only when it is opened, and retry a failed download on the next launch.
-    if(!genesisCores.has(wide)){
-      const filename=wide?'genesis_plus_gx_wide_libretro':'genesis_plus_gx_libretro';
-      genesisCores.set(wide,Promise.all([
-        import(genesisAssets+'host/index.js'),
-        import(genesisAssets+filename+'.js'),
-        readGenesisFile(filename+'.wasm'),
-      ]).catch(error=>{genesisCores.delete(wide);throw error;}));
-    }
-    return genesisCores.get(wide);
+  function loadGenesisCore() {
+    // Use the native viewport. Desert Demolition recycles off-screen map tiles
+    // as the camera moves, so widening the renderer exposes unrelated terrain.
+    genesisCore??=Promise.all([
+      import(genesisAssets+'host/index.js'),
+      import(genesisAssets+'genesis_plus_gx_libretro.js'),
+      readGenesisFile('genesis_plus_gx_libretro.wasm'),
+    ]).catch(error=>{genesisCore=null;throw error;});
+    return genesisCore;
   }
 
-  function repairGenesisWideEdges(pixels,width,height){
-    const side=(width-320)/2;
-    if(side<6)return;
-    function isSolidColumn(x,color){
-      for(let y=1;y<height;y++){
-        if(pixels[y*width+x]!==color)return false;
-      }
-      return true;
-    }
-    function hasScenery(x,color){
-      const top=pixels[x];
-      let different=0,changes=0,previous=top;
-      for(let y=0;y<height;y+=4){
-        const pixel=pixels[y*width+x];
-        if(pixel!==color)different++;
-        if(pixel!==previous)changes++;
-        previous=pixel;
-      }
-      return different>=height/8&&changes>=4;
-    }
-    function repairSide(start,end){
-      for(let x=start;x<end;){
-        const first=x,color=pixels[x++];
-        if(!isSolidColumn(first,color))continue;
-        while(x<end&&pixels[x]===color&&isSolidColumn(x,color))x++;
-        const span=x-first;
-        // The game can expose a solid tile column beyond the 320-pixel playfield.
-        // Bridge narrow, full-height gaps only when scenery is visible on both sides.
-        if(first===start||x===end||span<4||span>16||
-          !hasScenery(first-1,color)||!hasScenery(x,color))continue;
-        for(let y=0;y<height;y++){
-          const row=y*width,left=pixels[row+first-1],right=pixels[row+x];
-          for(let offset=0;offset<span;offset++){
-            const weight=(offset+1)/(span+1),keep=1-weight;
-            const red=Math.round((left&255)*keep+(right&255)*weight);
-            const green=Math.round(((left>>>8)&255)*keep+((right>>>8)&255)*weight);
-            const blue=Math.round(((left>>>16)&255)*keep+((right>>>16)&255)*weight);
-            pixels[row+first+offset]=0xff000000|(blue<<16)|(green<<8)|red;
-          }
-        }
-      }
-    }
-    repairSide(0,side);
-    repairSide(width-side,width);
-  }
-
-  async function manualGenesis(id,canvas,displayMode) {
+  async function manualGenesis(id,canvas) {
     const game=genesisGames.find(item=>item.id===id);
     if(!game)throw Error('Игра Sega не найдена.');
-    // Enable widescreen for the title tested with the wide core.
-    let wide=id==='desert-demolition'&&(displayMode==='tv'||displayMode==='phone');
-    const core=loadGenesisCore(wide).catch(error=>{
-      if(!wide)throw error;
-      wide=false;
-      return loadGenesisCore(false);
-    });
     const [[{LibretroHost,decodePixelsInto},{default:factory},wasmBinary],bytes]=
-      await Promise.all([core,readGenesisFile(game.id+'.md')]);
+      await Promise.all([loadGenesisCore(),readGenesisFile(game.id+'.md')]);
     if(bytes.length!==game.size||cartridgeCrc(bytes)!==game.crc)
       throw Error('Игровой файл Sega повреждён. Сообщи родителю.');
 
     const host=new LibretroHost({io:false});
-    const wideOption='genesis_plus_gx_wide_h40_extra_columns';
-    const landscape=wide?matchMedia('(orientation: landscape)'):null;
-    function chooseColumns(){
-      if(displayMode==='tv')return 14;
-      if(!landscape.matches)return 0;
-      // Add enough 8-pixel columns to cover the screen after scaling uniformly.
-      const wanted=224*innerWidth/innerHeight-320;
-      return Math.min(24,Math.max(0,2*Math.ceil(wanted/16)));
-    }
-    let columns=wide?chooseColumns():0;
     try {
       await host.loadCore({factory,wasmBinary});
-      await host.loadMedia({platform:'genesis',bytes,name:game.id+'.md',
-        coreOptions:wide?{[wideOption]:columns}:undefined});
+      await host.loadMedia({platform:'genesis',bytes,name:game.id+'.md'});
       if(game.duel){
         const sixButtonPad=0x201; // libretro RETRO_DEVICE_MDPAD_6B
         host.mod._retro_set_controller_port_device(0,sixButtonPad);
@@ -860,16 +794,6 @@
     }catch(error){host.dispose();throw error;}
 
     const {coreFps,audioSampleRate}=host.getStatus();
-    const layout=wide?canvas.closest('.manual-layout'):null;
-    if(layout)layout.dataset.segaWide=displayMode;
-    function resizeWide(){
-      const next=chooseColumns();
-      if(next===columns)return;
-      columns=next;
-      host.state.coreVariables.set(wideOption,{value:String(columns)});
-      host.state.variablesUpdated=true;
-    }
-    if(wide&&displayMode==='phone')window.addEventListener('resize',resizeWide);
     let pixels,packed,draw,width=0,height=0;
     function port(mask){
       // RetroPad Y/B/A are Genesis A/B/C; L/X/R are Genesis X/Y/Z.
@@ -891,18 +815,11 @@
         const frame=host.getFramebuffer();
         if(frame.width!==width||frame.height!==height){
           ({width,height}=frame);
-          if(layout){
-            // TV matches the standard 4:3 presentation. On a phone the wide core
-            // displays square pixels and only surplus width from the new columns is clipped.
-            const ratio=width>320?width/height*(displayMode==='tv'?14/15:1):4/3;
-            layout.style.setProperty('--game-ratio',String(ratio));
-          }
           pixels=new Uint8Array(width*height*4);
           packed=new Uint32Array(pixels.buffer);
           draw=createRoundedRenderer(canvas,{width,height});
         }
         decodePixelsInto(pixels,width,height,frame.pixels,frame.pitch,frame.format);
-        if(wide)repairGenesisWideEdges(packed,width,height);
         draw(packed);
         sampleCount=0;
         for(const chunk of host.state.audioRing)
@@ -920,7 +837,7 @@
         releaseInput();
       },
       silence,
-      dispose(){window.removeEventListener('resize',resizeWide);host.dispose();},
+      dispose(){host.dispose();},
     };
   }
 
