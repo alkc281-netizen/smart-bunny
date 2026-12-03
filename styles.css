@@ -847,6 +847,24 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
     font-size: clamp(9px, calc(var(--key) / 4), 12px);
     white-space: nowrap;
   }
+  .manual-layout-sega[data-sega-wide=phone] #manual-clock {
+    inset-inline: 0 auto;
+    max-width: 88px;
+    font-size: 10px;
+  }
+  .manual-layout-sega[data-sega-wide=phone] #manual-status {
+    inset-inline: 0 auto;
+    max-width: 110px;
+  }
+  .manual-layout-sega[data-sega-wide=phone] #manual-home {
+    left: 0;
+    transform: none;
+    font-size: 11px;
+  }
+  .manual-layout-sega[data-sega-wide=phone] .manual-top {
+    justify-content: flex-end;
+    padding-right: 0;
+  }
 }
 @media (orientation: portrait) {
   .manual-layout-sega .manual-view {
