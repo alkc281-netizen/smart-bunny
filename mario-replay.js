@@ -775,10 +775,35 @@
     return genesisCores.get(wide);
   }
 
+  function desertSaveForCore(bytes,wide){
+    // The pinned 1.7.7 build adds the 68000 refresh counter before the Z80
+    // registers. The older 1.7.6 build otherwise reads the ROM mapper four
+    // bytes early and can start executing from the wrong ROM bank.
+    const header=String.fromCharCode(...bytes.subarray(0,16));
+    if(header!=='GENPLUS-GX 1.7.6'&&header!=='GENPLUS-GX 1.7.7')return bytes;
+    const newer=header.endsWith('7');
+    const mapper=newer?0x233ce:0x233ca;
+    const currentMap=bytes.subarray(mapper,mapper+16);
+    const shiftedMap=bytes.subarray(mapper+4,mapper+20);
+    const isDesertMap=map=>map.length===16&&map.every((bank,index)=>bank===index);
+    if(!isDesertMap(currentMap)&&isDesertMap(shiftedMap)){
+      const error=Error('Сохранение создано после сбоя эмулятора.');
+      error.restoreFailed=true;
+      throw error;
+    }
+    if(wide||!newer||!isDesertMap(currentMap))return bytes;
+    const converted=bytes.slice();
+    const refreshCounter=0x2337e;
+    converted.copyWithin(refreshCounter,refreshCounter+4);
+    converted[15]='6'.charCodeAt(0);
+    return converted;
+  }
+
   async function manualGenesis(id,canvas,widePhone=false) {
     const game=genesisGames.find(item=>item.id===id);
     if(!game)throw Error('Игра Sega не найдена.');
-    const wantsWide=id==='desert-demolition'&&widePhone;
+    const useDesertCore=id==='desert-demolition';
+    const wantsWide=useDesertCore&&widePhone;
     const cartridge=readGenesisFile(game.id+'.md').then(bytes=>{
       if(bytes.length!==game.size||cartridgeCrc(bytes)!==game.crc)
         throw Error('Игровой файл Sega повреждён. Сообщи родителю.');
@@ -794,7 +819,7 @@
     }
     async function startCore(wide,bytes,[{LibretroHost,decodePixelsInto},{default:factory},wasmBinary]){
       const host=new LibretroHost({io:false});
-      const columns=wide?chooseColumns():0;
+      const columns=wide&&wantsWide?chooseColumns():0;
       try {
         await host.loadCore({factory,wasmBinary});
         await host.loadMedia({platform:'genesis',bytes,name:game.id+'.md',
@@ -812,22 +837,22 @@
     }
     // Prefetch the preferred core alongside the cartridge, but validate a
     // usable frame before committing to that core for the whole session.
-    const preferredCore=loadGenesisCore(wantsWide).then(core=>({core}),error=>({error}));
+    const preferredCore=loadGenesisCore(useDesertCore).then(core=>({core}),error=>({error}));
     const [bytes,preferred]=await Promise.all([cartridge,preferredCore]);
     let active;
     try {
       if(preferred.error)throw preferred.error;
-      active=await startCore(wantsWide,bytes,preferred.core);
+      active=await startCore(useDesertCore,bytes,preferred.core);
     }
     catch(error){
-      if(!wantsWide||error.status===401)throw error;
+      if(!useDesertCore||error.status===401)throw error;
       active=await startCore(false,bytes,await loadGenesisCore(false));
     }
     const {host,decodePixelsInto,wide}=active;
     let {columns}=active;
 
     const {coreFps,audioSampleRate}=host.getStatus();
-    const layout=wide?canvas.closest('.manual-layout'):null;
+    const layout=wide&&wantsWide?canvas.closest('.manual-layout'):null;
     function resizeWide(){
       const next=chooseColumns();
       if(next===columns)return;
@@ -835,11 +860,12 @@
       host.state.coreVariables.set(wideOption,{value:String(columns)});
       host.state.variablesUpdated=true;
     }
-    if(wide)window.addEventListener('resize',resizeWide);
+    if(layout)window.addEventListener('resize',resizeWide);
     let pixels,packed,draw,width=0,height=0;
     let introFrames=null;
+    const desertMode=()=>host.readMemory('system_ram',0xf173,1)[0];
     function desertIntroStage(){
-      const screen=host.readMemory('system_ram',0xf173,1)[0];
+      const screen=desertMode();
       // The 68000 mode word uses the low byte. Mode 4 is the title, whose
       // controls become active when its initialization sets the input state.
       if(screen===0||screen===1||screen===3)return 'logos';
@@ -858,6 +884,10 @@
     const silence=()=>{sampleCount=0;host.state.audioRing.length=0;stopEffectsPlayback();};
     return {
       frameMs:1000/coreFps,
+      startAfterResume(){
+        // START advances the title, character intros and their instruction screens.
+        return wantsWide&&[4,12,13,20,46].includes(desertMode());
+      },
       skipIntro(){
         if(!wantsWide||!desertIntroStage())return false;
         introFrames??=0;
@@ -919,13 +949,13 @@
       snapshot(){releaseInput();return {version:1,bytes:host.serializeState()};},
       restore(state){
         if(state?.version!==1||!(state.bytes instanceof Uint8Array))throw Error('Неподходящее сохранение Sega.');
-        host.unserializeState(state.bytes);
+        host.unserializeState(useDesertCore?desertSaveForCore(state.bytes,wide):state.bytes);
         introFrames=null;
         releaseInput();
       },
       silence,
       dispose(){
-        if(wide)window.removeEventListener('resize',resizeWide);
+        if(layout)window.removeEventListener('resize',resizeWide);
         host.dispose();
       },
     };

@@ -16,6 +16,7 @@
   let quotaPaused=false,frozenRemaining=0,timerRevision=0,leaseOperations=Promise.resolve();
   let runtime=null,lease=null,deadline=0,verifiedUntil=0;
   let playing=false,loading=false,frameRequest=0,lastFrame=null,heartbeatFlight=null,heartbeatVersion=-1;
+  let saveSlot='';
   let canvas,status,pauseButton,startButton,clock,frameRender,emulatorPauseButton;
   let pendingPress=0,audioPrimed=false;
   let gamepadFrame=0,gamepadIndex=null,gamepadMask=0,gamepadSystemMask=0;
@@ -64,7 +65,8 @@
 
   function checkpoint(action,value) {
     // Keep the existing original-game save. Old level-specific saves are not deleted.
-    const key=currentGame.id==='mario'?owner+':original':owner+':'+(currentGame.platform||'nes')+':'+currentGame.id;
+    const gameKey=currentGame.id==='mario'?owner+':original':owner+':'+(currentGame.platform||'nes')+':'+currentGame.id;
+    const key=gameKey+saveSlot;
     if(action==='put')memory.set(key,value);
     return new Promise(resolve=>{
       if(!window.indexedDB){resolve(memory.get(key));return;}
@@ -465,10 +467,42 @@
       resumed=mask===16&&!nativePaused;
     }
     if(mask===16&&runtime.skipIntro?.())return;
-    if(resumed)return;
+    if(resumed&&!runtime.startAfterResume?.())return;
     if(currentGame.platform==='sega')tapFrames.set(mask,3);
     else pendingPress|=mask;
     if(mask===16)saveState();
+  }
+
+  function bindPhoneStart(button) {
+    let directAt=-Infinity,pointerAt=-Infinity;
+    function activate(){
+      button.animate?.([{backgroundColor:'#687996'},{backgroundColor:'#363d4a'}],180);
+      systemButton(16);
+    }
+    // Handle a contact even if Safari consumes the click when a browser or
+    // system gesture interrupts the tap. Keep click for keyboard activation.
+    button.addEventListener('pointerdown',event=>{
+      if(button.disabled||event.pointerType!=='touch'||!event.isPrimary)return;
+      const now=performance.now();
+      if(now-directAt<80)return;
+      pointerAt=directAt=now;
+      activate();
+    });
+    button.addEventListener('touchstart',event=>{
+      if(button.disabled)return;
+      event.preventDefault();
+      const now=performance.now();
+      if(now-pointerAt<80)return;
+      directAt=now;
+      activate();
+    },{passive:false});
+    button.onclick=()=>{
+      if(performance.now()-directAt>=700)activate();
+    };
+  }
+
+  function phoneControls(){
+    return !tvPlayers&&(navigator.maxTouchPoints>0||matchMedia('(pointer: coarse)').matches);
   }
 
   function duelRuntime(core,room,playLease) {
@@ -590,7 +624,7 @@
       const sega=currentGame.platform==='sega';
       const render=sega?null:window.bunnyReplay.createRenderer(canvas,{deferred:true});
       frameRender=render;
-      const widePhone=sega&&!tvPlayers&&matchMedia('(pointer: coarse)').matches;
+      const widePhone=sega&&phoneControls();
       const next=sega?await window.bunnyReplay.manualGenesis(currentGame.id,canvas,widePhone)
         :currentGame.id==='mario'?await window.bunnyReplay.manual(null,render)
         :await window.bunnyReplay.manualGame(currentGame.id,render);
@@ -601,7 +635,20 @@
       runtime?.dispose?.();
       runtime=next;
       const saved=duel?null:await checkpoint('get');if(current!==generation)return;
-      if(saved?.version===1&&(!saved.gameId?currentGame.id==='mario':saved.gameId===currentGame.id))try{runtime.restore(saved.state);}catch{}
+      let recovered=false;
+      if(saved?.version===1&&(!saved.gameId?currentGame.id==='mario':saved.gameId===currentGame.id)){
+        try{runtime.restore(saved.state);}catch(error){
+          if(currentGame.id==='desert-demolition'&&error.restoreFailed&&!saveSlot){
+            // Leave the original checkpoint in place when it cannot boot.
+            saveSlot=':recovered';
+            const replacement=await checkpoint('get');
+            if(current!==generation)return;
+            if(replacement?.version===1&&replacement.gameId===currentGame.id)
+              try{runtime.restore(replacement.state);}catch{}
+            else recovered=true;
+          }
+        }
+      }
       await leaseOperations;
       if(current!==generation||!screenOpen)return;
       const sent=performance.now();
@@ -614,6 +661,7 @@
       playing=true;lastFrame=null;report('');
       if(emulatorPauseButton){emulatorPauseButton.disabled=false;emulatorPauseButton.textContent='Ⅱ';emulatorPauseButton.setAttribute('aria-label','Пауза — игра и заработанное время');emulatorPauseButton.setAttribute('aria-pressed','false');}
       pauseButton.textContent='START';pauseButton.setAttribute('aria-label',currentGame.emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза');pauseButton.setAttribute('aria-pressed','false');
+      if(recovered)runtime.skipIntro?.();
       frameRequest=requestAnimationFrame(tick);
       saveState();
     }catch(error){
@@ -690,7 +738,7 @@
       return;
     }
     const panel=playerScreen('🎮 '+selected.title,'', 'player-mario');
-    screenOpen=true;owner=player;generation++;timerRevision++;quotaPaused=false;frozenRemaining=0;loading=false;lease=null;runtime=null;playing=false;
+    screenOpen=true;owner=player;generation++;timerRevision++;quotaPaused=false;frozenRemaining=0;loading=false;lease=null;runtime=null;playing=false;saveSlot='';
     $('app').classList.add('manual-playing');
     const layout=playerElement('div','',panel);
     const sega=currentGame.platform==='sega';
@@ -704,6 +752,8 @@
     const right=playerElement('div','',layout);right.className='manual-side manual-right';
     const top=playerElement('div','',right);top.className='manual-top';
     pauseButton=playerButton(top,'START',()=>systemButton(16));pauseButton.disabled=true;pauseButton.id='manual-pause';
+    if(currentGame.id==='desert-demolition'&&phoneControls())
+      bindPhoneStart(pauseButton);
     pauseButton.setAttribute('aria-label',currentGame.emulatorPause?'START — начать игру / подтвердить':'START — начать игру или пауза');pauseButton.setAttribute('aria-pressed','false');
     emulatorPauseButton=null;
     if(currentGame.emulatorPause){
