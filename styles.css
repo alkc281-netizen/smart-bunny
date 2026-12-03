@@ -809,11 +809,34 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
   --game-ratio: 4 / 3;
   --action-half: calc(1.5 * var(--key) + 5px);
 }
-.manual-layout-sega .manual-view { aspect-ratio: 4 / 3; }
+.manual-layout-sega .manual-view { aspect-ratio: var(--game-ratio); }
 .manual-layout-sega .manual-view canvas { inset: 0; width: 100%; height: 100%; }
 .manual-layout-sega .manual-action-b { padding-top: 0; }
 .manual-layout-sega .manual-action-pad { gap: 5px; }
 @media (orientation: landscape) {
+  .manual-layout-sega[data-sega-wide] {
+    --wide-height: min(100dvh,75vw);
+    --wide-width: calc(var(--wide-height) * var(--game-ratio));
+    --game-width: min(100vw,var(--wide-width));
+  }
+  .manual-layout-sega[data-sega-wide] .manual-view {
+    grid-area: 1 / 2;
+    height: var(--wide-height);
+  }
+  .manual-layout-sega[data-sega-wide] .manual-side {
+    grid-area: 1 / 1 / 2 / -1;
+    width: min(152px,38vw);
+    pointer-events: none;
+  }
+  .manual-layout-sega[data-sega-wide] .manual-left { justify-self: start; }
+  .manual-layout-sega[data-sega-wide] .manual-right { justify-self: end; }
+  .manual-layout-sega[data-sega-wide] .manual-side button,
+  .manual-layout-sega[data-sega-wide] .mario-touch-controls { pointer-events: auto; }
+  .manual-layout-sega[data-sega-wide] .manual-view canvas {
+    inset: 0 auto auto 50%;
+    width: var(--wide-width);
+    transform: translateX(-50%);
+  }
   .manual-layout-sega #manual-clock { font-size: clamp(12px, calc(var(--key) / 3), 14px); }
   .manual-layout-sega .manual-action-pad {
     display: grid;
@@ -826,7 +849,9 @@ body:has(.manual-playing) { display: block; padding: 0; overflow: hidden; backgr
   }
 }
 @media (orientation: portrait) {
-  .manual-layout-sega .manual-view { width: min(100vw,calc((100dvh - 300px) * 4 / 3),82.666667dvh); }
+  .manual-layout-sega .manual-view {
+    width: min(100vw,calc((100dvh - 300px) * var(--game-ratio)),calc(62dvh * var(--game-ratio)));
+  }
   .manual-layout-sega #manual-home { top: 44px; }
   .manual-layout-sega #manual-status { top: 88px; }
   .manual-layout-sega #manual-start { top: 120px; }
