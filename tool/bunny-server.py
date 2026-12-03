@@ -501,6 +501,11 @@ class DuelRooms:
                 if now - room['touched'] > 120:
                     del self.rooms[code]
 
+            if action in ('create', 'join'):
+                engine = data.get('engine', 'classic')
+                if engine not in ('classic', 'arena-wide-v1'):
+                    return 409, dict(error='Обнови страницу перед входом в комнату.')
+
             if action == 'create':
                 if any(player in room['players'] for room in self.rooms.values()):
                     return 409, dict(error='Сначала выйди из предыдущей комнаты.')
@@ -511,8 +516,8 @@ class DuelRooms:
                     code = ''.join(secrets.choice('23456789ABCDEFGHJKLMNPQRSTUVWXYZ') for _ in range(6))
                 self.rooms[code] = dict(players=[player], sessions=[session], seen=[now, now],
                                         ready=[False, False], streams=[{}, {}], next=[0, 0],
-                                        ack=[0, 0], touched=now)
-                return 200, dict(code=code, slot=0, buffer=buffer)
+                                        ack=[0, 0], touched=now, engine=engine)
+                return 200, dict(code=code, slot=0, buffer=buffer, engine=engine)
 
             code = data.get('code')
             if not isinstance(code, str) or not re.fullmatch('[2-9A-HJ-NP-Z]{6}', code):
@@ -523,6 +528,8 @@ class DuelRooms:
                     return 200, dict(ok=True)
                 return 404, dict(error='Комната закрыта или код неверный.')
             if action == 'join':
+                if room['engine'] != engine:
+                    return 409, dict(error='Обновите страницу на обоих устройствах и откройте новую комнату.')
                 if len(room['players']) != 1 or player in room['players']:
                     return 409, dict(error='Нужен свободный соперник с другим профилем.')
                 if any(player in other['players'] for other in self.rooms.values()):
@@ -530,7 +537,7 @@ class DuelRooms:
                 room['players'].append(player)
                 room['sessions'].append(session)
                 room['seen'][1] = room['touched'] = now
-                return 200, dict(code=code, slot=1, buffer=buffer)
+                return 200, dict(code=code, slot=1, buffer=buffer, engine=engine)
             if session not in room['sessions']:
                 return 403, dict(error='Ты не участник этой комнаты.')
             slot = room['sessions'].index(session)
