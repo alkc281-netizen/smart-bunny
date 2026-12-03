@@ -599,7 +599,7 @@
       create.disabled=join.disabled=true;
       try{
         await apiRequest('duel');
-        const room=await apiRequest('duel',{action,code:code.value.trim().toUpperCase()});
+        const room=await apiRequest('duel',{action,code:code.value.trim().toUpperCase(),engine:'arena-wide-v1'});
         if(activePlayer?.id!==player||!panel.contains(create)){
           apiRequest('duel',{action:'leave',code:room.code}).catch(()=>{});
           return;
@@ -625,7 +625,7 @@
       const render=sega?null:window.bunnyReplay.createRenderer(canvas,{deferred:true});
       frameRender=render;
       const widePhone=sega&&phoneControls();
-      const next=sega?await window.bunnyReplay.manualGenesis(currentGame.id,canvas,widePhone)
+      const next=sega?await window.bunnyReplay.manualGenesis(currentGame.id,canvas,widePhone,duel?.engine)
         :currentGame.id==='mario'?await window.bunnyReplay.manual(null,render)
         :await window.bunnyReplay.manualGame(currentGame.id,render);
       if(!next||current!==generation||activePlayer?.id!==player||!screenOpen){

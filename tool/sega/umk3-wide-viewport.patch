@@ -1,0 +1,535 @@
+--- a/core/system.c
++++ b/core/system.c
+@@ -586,7 +586,7 @@
+ 
+     /* active screen width */
+     bitmap.viewport.w = 256 + ((reg[12] & 0x01) << 6);
+-    bitmap.viewport.w += config.h40_extra_columns * 8;
++    if (reg[12] & 1) bitmap.viewport.w += config.h40_extra_columns * 8;
+ 
+     /* check viewport changes */
+     if (bitmap.viewport.h != bitmap.viewport.oh)
+@@ -930,7 +930,7 @@
+ 
+     /* active screen width */
+     bitmap.viewport.w = 256 + ((reg[12] & 0x01) << 6);
+-    bitmap.viewport.w += config.h40_extra_columns * 8;
++    if (reg[12] & 1) bitmap.viewport.w += config.h40_extra_columns * 8;
+ 
+     /* check viewport changes */
+     if (bitmap.viewport.h != bitmap.viewport.oh)
+--- a/core/vdp_ctrl.c
++++ b/core/vdp_ctrl.c
+@@ -2111,13 +2111,13 @@
+         /* Active screen width modified during VBLANK will be applied on upcoming frame */
+         if (v_counter >= bitmap.viewport.h)
+         {
+-          bitmap.viewport.w = max_sprite_pixels;
++          bitmap.viewport.w = (r & 1) ? 320 + config.h40_extra_columns * 8 : 256;
+         }
+ 
+         /* Allow active screen width to be modified during first two lines (Bugs Bunny in Double Trouble) */
+         else if (v_counter <= 1)
+         {
+-          bitmap.viewport.w = max_sprite_pixels;
++          bitmap.viewport.w = (r & 1) ? 320 + config.h40_extra_columns * 8 : 256;
+ 
+           /* Redraw lines */
+           render_line(0);
+--- a/core/vdp_render.c
++++ b/core/vdp_render.c
+@@ -578,6 +578,9 @@
+  */
+ static uint8 linebuf[2][0x280];
+ 
++/* H32 is rendered at its native width even with Wide enabled. */
++#define H40_EXTRA_COLUMNS ((reg[12] & 1) ? config.h40_extra_columns : 0)
++
+ /* Sprite limit flag */
+ static uint8 spr_ovr;
+ 
+@@ -1523,8 +1526,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   yscroll      = *(uint32 *)&vsram[0];
+@@ -1660,12 +1663,12 @@
+     /* Plane A line buffer */
+     dst = (uint32 *)&linebuf[1][0x20 + (start << 4)];
+ 
+-    start_real = start + (config.h40_extra_columns / 4);
+-    end_real = end - (config.h40_extra_columns / 4);
++    start_real = start + (H40_EXTRA_COLUMNS / 4);
++    end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -1697,8 +1700,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+ 
+@@ -1758,7 +1761,7 @@
+ 
+   for(column = 0; column < end; column++, index++)
+   {
+-    int column_capped = column - (config.h40_extra_columns / 4);
++    int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+     column_capped = MAX(0, MIN(column_capped, 19));
+     /* Plane B vertical scroll */
+ #ifndef MSB_FIRST
+@@ -1840,7 +1843,7 @@
+ 
+     for(column = start; column < end; column++, index++)
+     {
+-      int column_capped = column - (config.h40_extra_columns / 4);
++      int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+       column_capped = MAX(0, MIN(column_capped, 19));
+ 
+       /* Plane A vertical scroll */
+@@ -1877,12 +1880,12 @@
+     /* Plane A line buffer */
+     dst = (uint32 *)&linebuf[1][0x20 + (start << 4)];
+ 
+-    start_real = start + (config.h40_extra_columns / 4);
+-    end_real = end - (config.h40_extra_columns / 4);
++    start_real = start + (H40_EXTRA_COLUMNS / 4);
++    end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -1915,8 +1918,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+ 
+@@ -1976,7 +1979,7 @@
+ 
+   for(column = 0; column < end; column++, index++)
+   {
+-    int column_capped = column - (config.h40_extra_columns / 4);
++    int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+     column_capped = MAX(0, MIN(column_capped, 19));
+     /* Plane B vertical scroll */
+ #ifndef MSB_FIRST
+@@ -1987,7 +1990,7 @@
+     next_v_line = (line + vs[column_capped + 1]) & pf_row_mask;
+ #endif
+ 
+-    if (column >= (config.h40_extra_columns / 4) && column < (config.h40_extra_columns / 4) + 19)
++    if (column >= (H40_EXTRA_COLUMNS / 4) && column < (H40_EXTRA_COLUMNS / 4) + 19)
+     {
+       /* The offset of the intermediary cell is an average of the offsets of the current 2-cell and the next 2-cell. */
+ 																		 
+@@ -2110,7 +2113,7 @@
+ 
+     for(column = start; column < end; column++, index++)
+     {
+-      int column_capped = column - (config.h40_extra_columns / 4);
++      int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+       column_capped = MAX(0, MIN(column_capped, 19));
+ 
+       /* Plane A vertical scroll */
+@@ -2122,7 +2125,7 @@
+       next_v_line = (line + (vs[column_capped + 1] >> 16)) & pf_row_mask;
+ #endif
+ 
+-      if (column >= (config.h40_extra_columns / 4) && column < (config.h40_extra_columns / 4) + 19)
++      if (column >= (H40_EXTRA_COLUMNS / 4) && column < (H40_EXTRA_COLUMNS / 4) + 19)
+       {
+         v_offset = ((int)next_v_line - (int)v_line) / 2;
+         v_offset = (abs(v_offset) >= config.enhanced_vscroll_limit) ? 0 : v_offset;
+@@ -2196,12 +2199,12 @@
+     /* Plane A line buffer */
+     dst = (uint32 *)&linebuf[1][0x20 + (start << 4)];
+ 
+-    start_real = start + (config.h40_extra_columns / 4);
+-    end_real = end - (config.h40_extra_columns / 4);
++    start_real = start + (H40_EXTRA_COLUMNS / 4);
++    end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -2234,8 +2237,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   yscroll      = *(uint32 *)&vsram[0];
+@@ -2371,12 +2374,12 @@
+     /* Plane A line buffer */
+     dst = (uint32 *)&linebuf[1][0x20 + (start << 4)];
+ 
+-    start_real = start + (config.h40_extra_columns / 4);
+-    end_real = end - (config.h40_extra_columns / 4);
++    start_real = start + (H40_EXTRA_COLUMNS / 4);
++    end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN_IM2(atbuf, v_line)
+       } else {
+@@ -2409,8 +2412,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   pf_col_mask  = playfield_col_mask;
+@@ -2469,7 +2472,7 @@
+ 
+   for(column = 0; column < end; column++, index++)
+   {
+-    int column_capped = column - (config.h40_extra_columns / 4);
++    int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+     column_capped = MAX(0, MIN(column_capped, 19));
+     /* Plane B vertical scroll */
+ #ifndef MSB_FIRST
+@@ -2551,7 +2554,7 @@
+ 
+     for(column = start; column < end; column++, index++)
+     {
+-      int column_capped = column - (config.h40_extra_columns / 4);
++      int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+       column_capped = MAX(0, MIN(column_capped, 19));
+       /* Plane A vertical scroll */
+ #ifndef MSB_FIRST
+@@ -2587,12 +2590,12 @@
+     /* Plane A line buffer */
+     dst = (uint32 *)&linebuf[1][0x20 + (start << 4)];
+ 
+-    start_real = start + (config.h40_extra_columns / 4);
+-    end_real = end - (config.h40_extra_columns / 4);
++    start_real = start + (H40_EXTRA_COLUMNS / 4);
++    end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN_IM2(atbuf, v_line)
+       } else {
+@@ -2623,8 +2626,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   uint32 yscroll      = *(uint32 *)&vsram[0];
+@@ -2732,12 +2735,12 @@
+     /* Pattern row index */
+     v_line = (line & 7) << 3;
+ 
+-	int start_real = start + (config.h40_extra_columns / 4);
+-    int end_real = end - (config.h40_extra_columns / 4);
++	int start_real = start + (H40_EXTRA_COLUMNS / 4);
++    int end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -2798,8 +2801,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   uint32 yscroll      = 0;
+@@ -2890,7 +2893,7 @@
+ 
+     for(column = start; column < end; column++, index++)
+     {
+-      int column_capped = column - (config.h40_extra_columns / 4);
++      int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+       column_capped = MAX(0, MIN(column_capped, 19));
+       /* Plane A vertical scroll */
+ #ifndef MSB_FIRST
+@@ -2932,12 +2935,12 @@
+     /* Pattern row index */
+     v_line = (line & 7) << 3;
+ 
+-    int start_real = start + (config.h40_extra_columns / 4);
+-    int end_real = end - (config.h40_extra_columns / 4);
++    int start_real = start + (H40_EXTRA_COLUMNS / 4);
++    int end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -2978,7 +2981,7 @@
+ 
+   for(column = 0; column < width; column++, index++)
+   {
+-    int column_capped = column - (config.h40_extra_columns / 4);
++    int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+     column_capped = MAX(0, MIN(column_capped, 19));
+     /* Plane B vertical scroll */
+ #ifndef MSB_FIRST
+@@ -3017,8 +3020,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   uint32 yscroll      = 0;
+@@ -3109,7 +3112,7 @@
+ 
+     for(column = start; column < end; column++, index++)
+     {
+-      int column_capped = column - (config.h40_extra_columns / 4);
++      int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+       column_capped = MAX(0, MIN(column_capped, 19));
+       /* Plane A vertical scroll */
+ #ifndef MSB_FIRST
+@@ -3120,7 +3123,7 @@
+       next_v_line = (line + (vs[column_capped + 1] >> 16)) & pf_row_mask;
+ #endif
+ 
+-      if (column >= (config.h40_extra_columns / 4) && column < (config.h40_extra_columns / 4) + 19)
++      if (column >= (H40_EXTRA_COLUMNS / 4) && column < (H40_EXTRA_COLUMNS / 4) + 19)
+       {
+         v_offset = ((int)next_v_line - (int)v_line) / 2;
+         v_offset = (abs(v_offset) >= config.enhanced_vscroll_limit) ? 0 : v_offset;
+@@ -3200,12 +3203,12 @@
+     /* Pattern row index */
+     v_line = (line & 7) << 3;
+ 
+-	int start_real = start + (config.h40_extra_columns / 4);
+-    int end_real = end - (config.h40_extra_columns / 4);
++	int start_real = start + (H40_EXTRA_COLUMNS / 4);
++    int end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -3246,7 +3249,7 @@
+ 
+   for(column = 0; column < width; column++, index++)
+   {
+-    int column_capped = column - (config.h40_extra_columns / 4);
++    int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+     column_capped = MAX(0, MIN(column_capped, 19));
+     /* Plane B vertical scroll */
+ #ifndef MSB_FIRST
+@@ -3257,7 +3260,7 @@
+     next_v_line = (line + vs[column_capped + 1]) & pf_row_mask;
+ #endif
+ 
+-    if (column >= (config.h40_extra_columns / 4) && column < (config.h40_extra_columns / 4) + 19)
++    if (column >= (H40_EXTRA_COLUMNS / 4) && column < (H40_EXTRA_COLUMNS / 4) + 19)
+     {
+       v_offset = ((int)next_v_line - (int)v_line) / 2;
+       v_offset = (abs(v_offset) >= config.enhanced_vscroll_limit) ? 0 : v_offset;
+@@ -3381,8 +3384,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   uint32 yscroll      = *(uint32 *)&vsram[0];
+@@ -3490,12 +3493,12 @@
+     /* Pattern row index */
+     v_line = ((line & 7) << 1 | odd) << 3;
+ 
+-	int start_real = start + (config.h40_extra_columns / 4);
+-    int end_real = end - (config.h40_extra_columns / 4);
++	int start_real = start + (H40_EXTRA_COLUMNS / 4);
++    int end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN(atbuf, v_line)
+       } else {
+@@ -3557,8 +3560,8 @@
+     (render_obj == render_obj_m5_ste)
+   ) {
+     xscroll = (
+-      ((xscroll + config.h40_extra_columns * 4) & 0xFFFF) +
+-      ((xscroll + ((config.h40_extra_columns * 4) << 16)) & 0xFFFF0000)
++      ((xscroll + H40_EXTRA_COLUMNS * 4) & 0xFFFF) +
++      ((xscroll + ((H40_EXTRA_COLUMNS * 4) << 16)) & 0xFFFF0000)
+     );
+   }
+   uint32 yscroll      = 0;
+@@ -3650,7 +3653,7 @@
+ 
+     for(column = start; column < end; column++, index++)
+     {
+-      int column_capped = column - (config.h40_extra_columns / 4);
++      int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+       column_capped = MAX(0, MIN(column_capped, 19));
+       /* Plane A vertical scroll */
+ #ifndef MSB_FIRST
+@@ -3692,12 +3695,12 @@
+     /* Pattern row index */
+     v_line = ((line & 7) << 1 | odd) << 3;
+ 
+-	int start_real = start + (config.h40_extra_columns / 4);
+-    int end_real = end - (config.h40_extra_columns / 4);
++	int start_real = start + (H40_EXTRA_COLUMNS / 4);
++    int end_real = end - (H40_EXTRA_COLUMNS / 4);
+ 
+     for(column = start; column < end; column++)
+     {
+-      atbuf = nt[column - (config.h40_extra_columns / 4)];
++      atbuf = nt[column - (H40_EXTRA_COLUMNS / 4)];
+       if ((column >= start_real) && (column < end_real)) {
+         DRAW_COLUMN_IM2(atbuf, v_line)
+       } else {
+@@ -3738,7 +3741,7 @@
+ 
+   for(column = 0; column < width; column++, index++)
+   {
+-    int column_capped = column - (config.h40_extra_columns / 4);
++    int column_capped = column - (H40_EXTRA_COLUMNS / 4);
+     column_capped = MAX(0, MIN(column_capped, 19));
+     /* Plane B vertical scroll */
+ #ifndef MSB_FIRST
+@@ -4048,7 +4051,7 @@
+ 
+     /* Display area offset */
+     xpos = xpos - 0x80;
+-    xpos += config.h40_extra_columns * 4;
++    xpos += H40_EXTRA_COLUMNS * 4;
+ 
+     /* Sprite size */
+     temp = object_info->size;
+@@ -4162,7 +4165,7 @@
+ 
+     /* Display area offset */
+     xpos = xpos - 0x80;
+-    xpos += config.h40_extra_columns * 4;
++    xpos += H40_EXTRA_COLUMNS * 4;
+ 
+     /* Sprite size */
+     temp = object_info->size;
+@@ -4279,7 +4282,7 @@
+ 
+     /* Display area offset */
+     xpos = xpos - 0x80;
+-    xpos += config.h40_extra_columns * 4;
++    xpos += H40_EXTRA_COLUMNS * 4;
+ 
+     /* Sprite size */
+     temp = object_info->size;
+@@ -4393,7 +4396,7 @@
+ 
+     /* Display area offset */
+     xpos = xpos - 0x80;
+-    xpos += config.h40_extra_columns * 4;
++    xpos += H40_EXTRA_COLUMNS * 4;
+ 
+     /* Sprite size */
+     temp = object_info->size;
+@@ -4720,7 +4723,7 @@
+         /* Update sprite list (only name, attribute & xpos are parsed from VRAM) */
+         object_info->attr  = p[link + 2];
+ 
+-        if (config.h40_extra_columns > 0)
++        if (H40_EXTRA_COLUMNS > 0)
+           object_info->xpos  = p[link + 3];
+         else
+           object_info->xpos  = p[link + 3] & 0x1ff;
+@@ -4913,7 +4916,7 @@
+     // than 18 the added window clipping columns gets bumped up to 24.
+     // That way non-android users still get to play around with crazy wide
+     // resolutions but android users dont get screwed
+-    int added_columns = config.h40_extra_columns > 18 ? 24 : 18;
++    int added_columns = H40_EXTRA_COLUMNS > 18 ? 24 : 18;
+ 
+     /* Plane A takes up entire line */
+     clip[a].left = 0;
+@@ -5098,14 +5101,14 @@
+     {
+       vdp_blend_lcd(src, dst, pixel, config.lcd, width);
+     }
+-    else if (config.h40_extra_columns && (config.h40_extra_columns_alpha < 100))
++    else if (H40_EXTRA_COLUMNS && (config.h40_extra_columns_alpha < 100))
+     {
+       /* widescreen extra columns are translucent: blend the left and right
+        * border runs, copy the opaque centre verbatim. The original scalar
+        * loop blended (border + 1) pixels at the left edge (the <= / >=
+        * comparisons overlap on one pixel) and border pixels at the right
+        * edge, so reproduce that split exactly. */
+-      int border = config.h40_extra_columns * 4;
++      int border = H40_EXTRA_COLUMNS * 4;
+       int left   = border + 1;
+       int right  = border;
+       if ((left + right) > width)

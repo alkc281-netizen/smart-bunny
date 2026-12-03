@@ -763,16 +763,15 @@
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  function loadGenesisCore(wide) {
-    if(!genesisCores.has(wide)){
-      const filename=wide?'genesis_plus_gx_wide_desert_libretro':'genesis_plus_gx_libretro';
-      genesisCores.set(wide,Promise.all([
+  function loadGenesisCore(filename) {
+    if(!genesisCores.has(filename)){
+      genesisCores.set(filename,Promise.all([
         import(genesisAssets+'host/index.js'),
         import(genesisAssets+filename+'.js'),
         readGenesisFile(filename+'.wasm'),
-      ]).catch(error=>{genesisCores.delete(wide);throw error;}));
+      ]).catch(error=>{genesisCores.delete(filename);throw error;}));
     }
-    return genesisCores.get(wide);
+    return genesisCores.get(filename);
   }
 
   function desertSaveForCore(bytes,wide){
@@ -799,11 +798,39 @@
     return converted;
   }
 
-  async function manualGenesis(id,canvas,widePhone=false) {
+  // The checked Scorpion's Lair tilemap has a lava band and a textured floor.
+  // Stop before the spare VDP columns on either side expose a different tile.
+  function kombatArenaWindow(host,frame,targetWidth){
+    const mode=host.readMemory('system_ram',0x14,2);
+    if(frame.width!==512||frame.height!==224||frame.format!==2||mode[0]!==1||mode[1]!==0x6a)return null;
+    if(cartridgeCrc(host.readMemory('video_ram',0xce00,32))!==0x77e77c13||
+       cartridgeCrc(host.readMemory('video_ram',0xec00,32))!==0x64378f26)return null;
+    const red=(x,y)=>frame.pixels[y*frame.pitch+x*2+1]>>3;
+    function hasTerrain(x){
+      const lava=(red(x,166)>=9)+(red(x,172)>=9)+(red(x,175)>=9)+(red(x,178)>=9);
+      const floor=(red(x,198)>=3)+(red(x,203)>=3)+(red(x,208)>=3)+(red(x,211)>=3);
+      return lava>=2&&floor>=2;
+    }
+    const nativeLeft=96,nativeRight=nativeLeft+320;
+    let left=nativeLeft,right=nativeRight;
+    while(left>=4&&[1,2,3,4].some(dx=>hasTerrain(left-dx)))left-=4;
+    while(right+4<=frame.width&&[0,1,2,3].some(dx=>hasTerrain(right+dx)))right+=4;
+    // Leave one tile of room before the edge of the verified terrain.
+    left=Math.min(nativeLeft,left+8);
+    right=Math.max(nativeRight,right-8);
+    if(right-left<targetWidth)return null;
+    return Math.max(left,Math.min(right-targetWidth,(frame.width-targetWidth)>>1));
+  }
+
+  async function manualGenesis(id,canvas,widePhone=false,duelEngine='classic') {
     const game=genesisGames.find(item=>item.id===id);
     if(!game)throw Error('Игра Sega не найдена.');
     const useDesertCore=id==='desert-demolition';
-    const wantsWide=useDesertCore&&widePhone;
+    const useKombatCore=game.duel&&duelEngine==='arena-wide-v1';
+    const wantsWide=(useDesertCore||useKombatCore)&&widePhone;
+    const stockCore='genesis_plus_gx_libretro';
+    const coreName=useDesertCore?'genesis_plus_gx_wide_desert_libretro'
+      :useKombatCore?'genesis_plus_gx_wide_kombat_libretro':stockCore;
     const cartridge=readGenesisFile(game.id+'.md').then(bytes=>{
       if(bytes.length!==game.size||cartridgeCrc(bytes)!==game.crc)
         throw Error('Игровой файл Sega повреждён. Сообщи родителю.');
@@ -819,13 +846,13 @@
     }
     async function startCore(wide,bytes,[{LibretroHost,decodePixelsInto},{default:factory},wasmBinary]){
       const host=new LibretroHost({io:false});
-      const columns=wide&&wantsWide?chooseColumns():0;
+      const columns=useKombatCore?24:wide&&wantsWide?chooseColumns():0;
       try {
         await host.loadCore({factory,wasmBinary});
         await host.loadMedia({platform:'genesis',bytes,name:game.id+'.md',
-          coreOptions:wide?{[wideOption]:columns}:undefined});
+          coreOptions:wide?{[wideOption]:columns,...(useKombatCore?{genesis_plus_gx_wide_h40_extra_columns_alpha:100}:{})}:undefined});
         host.getFramebuffer();
-        if(wide&&typeof host.mod._bunny_desert_map_ready!=='function')
+        if(wide&&useDesertCore&&typeof host.mod._bunny_desert_map_ready!=='function')
           throw Error('Не удалось запустить широкий режим Sega.');
         if(game.duel){
           const sixButtonPad=0x201; // libretro RETRO_DEVICE_MDPAD_6B
@@ -837,16 +864,16 @@
     }
     // Prefetch the preferred core alongside the cartridge, but validate a
     // usable frame before committing to that core for the whole session.
-    const preferredCore=loadGenesisCore(useDesertCore).then(core=>({core}),error=>({error}));
+    const preferredCore=loadGenesisCore(coreName).then(core=>({core}),error=>({error}));
     const [bytes,preferred]=await Promise.all([cartridge,preferredCore]);
     let active;
     try {
       if(preferred.error)throw preferred.error;
-      active=await startCore(useDesertCore,bytes,preferred.core);
+      active=await startCore(useDesertCore||useKombatCore,bytes,preferred.core);
     }
     catch(error){
       if(!useDesertCore||error.status===401)throw error;
-      active=await startCore(false,bytes,await loadGenesisCore(false));
+      active=await startCore(false,bytes,await loadGenesisCore(stockCore));
     }
     const {host,decodePixelsInto,wide}=active;
     let {columns}=active;
@@ -860,7 +887,7 @@
       host.state.coreVariables.set(wideOption,{value:String(columns)});
       host.state.variablesUpdated=true;
     }
-    if(layout)window.addEventListener('resize',resizeWide);
+    if(layout&&useDesertCore)window.addEventListener('resize',resizeWide);
     let pixels,packed,draw,width=0,height=0;
     let introFrames=null;
     const desertMode=()=>host.readMemory('system_ram',0xf173,1)[0];
@@ -886,10 +913,10 @@
       frameMs:1000/coreFps,
       startAfterResume(){
         // START advances the title, character intros and their instruction screens.
-        return wantsWide&&[4,12,13,20,46].includes(desertMode());
+        return useDesertCore&&wantsWide&&[4,12,13,20,46].includes(desertMode());
       },
       skipIntro(){
-        if(!wantsWide||!desertIntroStage())return false;
+        if(!useDesertCore||!wantsWide||!desertIntroStage())return false;
         introFrames??=0;
         silence();
         return true;
@@ -918,8 +945,16 @@
       flush(){
         const frame=host.getFramebuffer();
         // Menus and transitions have no gameplay map for the extra columns.
-        const showMap=wide&&frame.width>320&&host.mod._bunny_desert_map_ready();
-        const visibleWidth=wide&&frame.width>320&&!showMap?320:frame.width;
+        let visibleWidth=frame.width,sourceLeft=0;
+        if(useKombatCore&&frame.width>320){
+          const phoneWidth=landscape?.matches?Math.min(416,Math.max(320,2*Math.ceil(112*innerWidth/innerHeight))):320;
+          const arenaLeft=phoneWidth>320?kombatArenaWindow(host,frame,phoneWidth):null;
+          visibleWidth=arenaLeft===null?320:phoneWidth;
+          sourceLeft=arenaLeft??((frame.width-320)>>1);
+        }else if(useDesertCore&&wide&&frame.width>320&&!host.mod._bunny_desert_map_ready()){
+          visibleWidth=320;
+          sourceLeft=(frame.width-320)>>1;
+        }
         if(visibleWidth!==width||frame.height!==height){
           width=visibleWidth;
           height=frame.height;
@@ -933,7 +968,7 @@
           draw=createRoundedRenderer(canvas,{width,height});
         }
         // The modified Genesis core outputs 16-bit RGB565 pixels.
-        const source=width===frame.width?frame.pixels:frame.pixels.subarray(frame.width-width);
+        const source=sourceLeft?frame.pixels.subarray(sourceLeft*2):frame.pixels;
         decodePixelsInto(pixels,width,height,source,frame.pitch,frame.format);
         draw(packed);
         sampleCount=0;
@@ -955,7 +990,7 @@
       },
       silence,
       dispose(){
-        if(layout)window.removeEventListener('resize',resizeWide);
+        if(layout&&useDesertCore)window.removeEventListener('resize',resizeWide);
         host.dispose();
       },
     };
